@@ -203,7 +203,16 @@ function input() {
   return { x: on('ArrowRight', 'KeyD') - on('ArrowLeft', 'KeyA'), z: on('ArrowDown', 'KeyS') - on('ArrowUp', 'KeyW') };
 }
 const throwBone = () => { if (mode === 'play' && L.throwBone(G)) { save.bones--; store(); hud(); } };
-$('bone').addEventListener('pointerdown', e => { e.preventDefault(); throwBone(); });
+// 톡 눌렀다 떼면 던지고, 누른 채 끌면 그냥 움직이기(실수로 던지지 않게)
+let tap = null;
+$('bone').addEventListener('pointerdown', e => {
+  e.preventDefault(); if (mode !== 'play') return; const [x, y] = at(e); tap = { id: e.pointerId, x, y, t: performance.now() };
+  if (stick.id === null) { stick.id = e.pointerId; stick.ox = stick.x = x; stick.oy = stick.y = y; }
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+});
+canvas.addEventListener('pointermove', e => { if (tap?.id === e.pointerId) { const [x, y] = at(e); if (Math.hypot(x - tap.x, y - tap.y) > 10) tap = null; } });
+canvas.addEventListener('pointerup', e => { if (tap?.id === e.pointerId) { if (performance.now() - tap.t < 450) throwBone(); tap = null; } });
+canvas.addEventListener('pointercancel', () => { tap = null; });
 $('throw').addEventListener('pointerdown', e => { e.preventDefault(); if (mode === 'play') L.throwItem(G); });
 
 // ───────── 소리 ─────────
