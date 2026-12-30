@@ -10,12 +10,19 @@ export const TUNE = {
   gooseEar: 0.9, gooseRun: 3.4, sleepEar: 0.65,   // 거위·조는 알바생 귀(발소리 원이 귀 원에 닿으면 들음)
   camSight: 3.5, camFov: 0.36, camRate: 1.25,      // CCTV
   catchR: 0.56, throwDist: 2.6, throwNoise: 4.5,
+  smell: 6, eat: 5,                               // 뼈다귀: 냄새 맡는 거리(걸어가는 길이) / 먹는 시간(초)
+  shoes: .12, bagUp: .2, cape: .15,               // 장비 한 단계마다 줄어드는 비율
 };
   // 장소마다 바뀌는 값
 export let LV, T = TUNE, EXIT = { x: 4.5, z: 15.45 };
 let MAP, NOPATH;
 export const W = 9, H = 16, R = 0.27;
-export function use(lv) { LV = lv; MAP = lv.map; NOPATH = new Set(lv.nopath); T = { ...TUNE, ...lv.tune }; return lv; }
+export function use(lv, gear = {}) {
+  LV = lv; MAP = lv.map; NOPATH = new Set(lv.nopath); T = { ...TUNE, ...lv.tune };
+  const quiet = 1 - T.shoes * (gear.shoes || 0);
+  T.noise *= quiet; T.noisePerKg *= quiet; T.speedPerKg *= 1 - T.bagUp * (gear.bag || 0); T.sightHidden *= 1 - T.cape * (gear.cape || 0);
+  return lv;
+}
 export const wall = (x, z) => { const c = MAP[z]?.[x]; return c === undefined || c === '#'; };
 export const opaque = (px, pz) => { const c = MAP[Math.floor(pz)]?.[Math.floor(px)]; return !c || c === '#' || c === 'T'; };
 const walkable = (x, z) => { const c = MAP[z]?.[x]; return (c === '.' || c === 'E') && !NOPATH.has(x + ',' + z); };
@@ -57,8 +64,8 @@ export function findPath(from, to) {
   return path;
 }
 
-export function create(lv) {
-  use(lv);
+export function create(lv, gear, bones = 0) {
+  use(lv, gear);
   return {
     mode: 'play', clock: 0, alarm: false, pingT: 0, chased: false, why: '', events: [],
     p: { x: EXIT.x, z: 14.45, dir: Math.PI, kg: 0, value: 0, moving: false, bag: [], step: 0, frac: 0 },
@@ -66,7 +73,7 @@ export function create(lv) {
     guards: LV.guards.map(({ route: r, type = 'guard', dir = Math.PI / 2 }) => ({ type, x: r[0][0] + .5, z: r[0][1] + .5, dir, home: dir, route: r, next: r.length > 1 ? 1 : 0, path: [], state: 'patrol', spot: 0, wait: 0, unseen: 0, sees: false, step: 0, moving: false, asleep: type === 'sleep', honk: 0 })),
     cams: (LV.cams || []).map(c => ({ ...c, base: c.dir, t: 0, spot: 0, rest: 0, sees: false })),
     lasers: (LV.lasers || []).map(l => ({ ...l, lit: false, rest: 0 })),
-    fly: null,
+    fly: null, bones: Math.min(1, bones), bone: null,   // 뼈다귀는 한 판에 하나
   };
 }
 export const speedOf = g => Math.max(T.speedMin, T.speed - g.p.kg * T.speedPerKg);
@@ -96,6 +103,7 @@ export function canSee(g, e) {
   return Math.abs(turn(a, e.dir)) < (hot ? T.fov * 1.5 : T.fov) && ray(e.x, e.z, a, d) >= d;
 }
 function lookAt(g, e, spot) {
+  if (e.state === 'eat') return;
   if (e.type === 'goose') { if (e.state !== 'run') g.events.push(['huh', e.x, e.z]); e.state = 'run'; e.run = 2.6; e.path = findPath(e, spot); return; }
   if (e.asleep) { e.asleep = false; e.spot = 0; g.events.push(['wake', e.x, e.z]); }
   if (e.state === 'patrol') g.events.push(['huh', e.x, e.z]);
@@ -142,6 +150,13 @@ function guardStep(g, e, dt) {
   if (e.type === 'goose') return gooseStep(g, e, dt);
   if (e.asleep) { e.moving = false; e.sees = false; if (g.p.moving && dist(e, g.p) < noiseOf(g) + T.sleepEar) lookAt(g, e, g.p); else return; }
   const p = g.p, d = dist(e, p), up = g.alarm ? T.alarmUp : 1;
+  if (e.state === 'eat') {                           // 뼈다귀로 가서 먹는 동안은 아무것도 못 본다
+    e.sees = false; e.spot = 0;
+    if (e.path.length) return follow(e, T.look * 1.15, dt, null);
+    e.moving = false; if (!e.eat) { e.eat = T.eat; g.events.push(['eat', e.x, e.z]); }
+    if ((e.eat -= dt) <= 0) { e.eat = 0; e.state = 'patrol'; g.bone = null; g.events.push(['full', e.x, e.z]); }
+    return;
+  }
   const sees = e.sees = canSee(g, e);
   if (sees) e.spot = Math.min(1, e.spot + dt * (T.spotNear + (T.spotFar - T.spotNear) * Math.min(1, d / T.sight)));
   else if (e.state !== 'chase') e.spot = Math.max(0, e.spot - dt * T.calm);
@@ -185,6 +200,25 @@ function guardStep(g, e, dt) {
   if (sees) e.dir += turn(angle(e, p), e.dir) * Math.min(1, dt * 5);
 }
 
+function boneStep(g, dt) {
+  const b = g.bone; if (!b) return;
+  if (b.t < 1) { if ((b.t += dt / .38) >= 1) g.events.push(['plop', b.x, b.z]); return; }
+  if (b.who) return;                                 // 가까운 강아지 한 마리만
+  let best = null, bd = T.smell;
+  for (const e of g.guards) {
+    if (e.type !== 'guard' || e.state === 'eat') continue;
+    const path = findPath(e, b), n = (path.length ? path.length : dist(e, b) < 1.2 ? 0 : 99) - (e.state === 'chase' ? 3 : 0);   // 쫓아오던 강아지 먼저
+    if (n < bd) { bd = n; best = [e, path]; }
+  }
+  if (best) { const [e, path] = best; b.who = true; e.state = 'eat'; e.eat = 0; e.path = path; e.wait = 0; }
+}
+export function throwBone(g) {
+  const p = g.p; if (!g.bones || g.mode !== 'play') return false;
+  const d = Math.max(.1, ray(p.x, p.z, p.dir, T.throwDist) - .4), to = { x: p.x + Math.sin(p.dir) * d, z: p.z + Math.cos(p.dir) * d }; pushOut(to);
+  g.bones--; g.bone = { x0: p.x, z0: p.z, x: to.x, z: to.z, t: 0, who: false };
+  g.events.push(['bone', p.x, p.z]); return true;
+}
+
 export function throwItem(g) {
   const p = g.p; if (!p.bag.length || g.mode !== 'play' || g.fly) return false;
   p.bag.sort((a, b) => g.loot[a].value - g.loot[b].value);     // 싼 것부터
@@ -224,6 +258,7 @@ export function update(g, dt, input) {
     const free = g.guards.filter(e => e.type !== 'goose' && e.state !== 'chase').sort((a, b) => dist(a, p) - dist(b, p));
     for (const e of g.clock - g.alarmAt < .1 ? free : free.slice(0, 1)) lookAt(g, e, p);   // 처음엔 둘 다, 그 뒤엔 가까운 경비만
   }
+  boneStep(g, dt);
   for (const c of g.cams) camStep(g, c, dt);
   for (const l of g.lasers) laserStep(g, l, dt);
   for (const e of g.guards) { guardStep(g, e, dt); if (g.mode !== 'play') return; }

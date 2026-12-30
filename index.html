@@ -47,11 +47,15 @@ button:focus-visible{outline:3px solid #7fe3c0;outline-offset:2px}
 #banner{position:absolute;left:0;right:0;top:calc(66px + env(safe-area-inset-top));text-align:center;font-size:29px;-webkit-text-stroke:7px #b3261e;paint-order:stroke fill;pointer-events:none;opacity:0;transform:scale(.7);transition:.2s}
 #banner.on{opacity:1;transform:none}
 #hint{position:absolute;left:0;right:0;bottom:calc(46px + env(safe-area-inset-bottom));text-align:center;font-size:20px;color:#fff3dccc;pointer-events:none;transition:opacity .3s}
-#hint.side{left:14px;right:108px}
+#hint.side{right:108px}
 #throw{position:absolute;right:18px;bottom:calc(26px + env(safe-area-inset-bottom));width:78px;height:78px;border-radius:50%;background:var(--gold);font-size:18px;box-shadow:0 5px 0 #b98122}
+#bone{position:absolute;left:18px;bottom:calc(30px + env(safe-area-inset-bottom));width:68px;height:68px;padding:0;border-radius:50%;background:var(--paper);box-shadow:0 5px 0 #b9a37c}
+#bone img{width:56px;height:56px;margin:auto;display:block;pointer-events:none}
+#bone:active{transform:translateY(4px);box-shadow:0 1px 0 #b9a37c}
+#hint.bone{left:96px}
 #throw:active{transform:translateY(4px);box-shadow:0 1px 0 #b98122}
-#panel{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:#140d1ec9;overflow:auto}
-#card{width:min(340px,100%);background:var(--paper);color:var(--ink);border:5px solid var(--ink);border-radius:28px;padding:20px 20px 22px;text-align:center;position:relative}
+#panel{position:absolute;inset:0;display:flex;padding:16px;background:#140d1ec9;overflow:auto;touch-action:pan-y}
+#card{margin:auto;width:min(340px,100%);background:var(--paper);color:var(--ink);border:5px solid var(--ink);border-radius:28px;padding:20px 20px 22px;text-align:center;position:relative}
 #card img{width:150px;height:150px;object-fit:contain;margin:-6px auto 0;display:block}
 #face.sad{transform:rotate(-14deg);filter:saturate(.45)}
 #card h1{margin:2px 0 6px;font-size:38px;font-weight:400;line-height:1.1}
@@ -68,6 +72,20 @@ button:focus-visible{outline:3px solid #7fe3c0;outline-offset:2px}
 #places small{display:block;font-size:13px;color:#8a6a4a}
 #go{width:100%;min-height:58px;font-size:25px;border-radius:18px;background:var(--gold);box-shadow:0 5px 0 #b98122}
 #go:active{transform:translateY(4px);box-shadow:0 1px 0 #b98122}#go:disabled{opacity:.6}
+#purse{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:6px 6px 6px 14px;border-radius:16px;background:#ecdcbc;font-size:16px;text-align:left}
+#purse b{font-weight:400;font-size:21px;color:#8f5208;margin-left:4px}#purse span{flex:1;white-space:nowrap}
+#shopBtn{min-height:44px;padding:0 18px;border-radius:12px;background:var(--gold);font-size:18px;box-shadow:0 3px 0 #b98122}
+#shopBtn:active,.buy:active{transform:translateY(2px);box-shadow:none}
+#goods{margin:0 0 12px}
+.good{display:grid;grid-template-columns:54px 1fr 92px;gap:8px;align-items:center;text-align:left;padding:7px 0;border-bottom:2px dashed #d9c39a}
+#card .good img{width:54px;height:54px;margin:0}
+.good strong{font-weight:400;font-size:18px;display:block;line-height:1.15}.good small{font-size:14px;color:#76583c;display:block;line-height:1.3}
+.lv{display:inline-flex;gap:3px;margin-left:6px;vertical-align:2px}.lv i{width:10px;height:10px;border-radius:50%;border:2px solid var(--ink)}.lv i.on{background:#3fb98f}
+.buy{min-height:44px;width:100%;padding:0 4px;border-radius:12px;background:var(--gold);font-size:16px;box-shadow:0 3px 0 #b98122}
+.buy.poor{background:#e2d3b3;box-shadow:0 3px 0 #c2ae86;color:#76583c}.buy.done{background:none;box-shadow:none;color:#2b7d60}
+#skins{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:10px}
+#skins div{font-size:13px;line-height:1.2}#card #skins img{width:100%;height:66px;margin:0}#skins .buy{font-size:14px;margin-top:4px}
+#card.shop h1{font-size:30px}#card.shop #msg{min-height:26px;margin-bottom:2px}
 #row{display:flex;gap:10px;margin-top:16px}#row button{flex:1;min-height:44px;border-radius:14px;background:#ecdcbc;font-size:16px}
 [hidden]{display:none!important}
 #card.pick>img{width:104px;height:104px;margin-top:-8px}#card.pick h1{font-size:32px}
@@ -77,17 +95,20 @@ button:focus-visible{outline:3px solid #7fe3c0;outline-offset:2px}
 </head>
 <body>
 <div id="app">
-  <canvas id="c" aria-label="밤의 박물관 화면"></canvas>
+  <canvas id="c" aria-label="게임 화면"></canvas>
   <div id="hud"><div id="money">0원</div><div id="bag"><span id="bagText">가방 비었음</span><div id="bar"><div id="fill"></div></div></div><button id="pause" aria-label="잠깐 멈추기"><i></i></button></div>
   <div id="banner" role="status"></div>
   <div id="hint"></div>
+  <button id="bone" aria-label="뼈다귀 던지기" hidden><img src="img/shop/bone.webp" alt=""></button>
   <button id="throw" hidden>던지기</button>
   <div id="panel"><div id="card">
     <img id="face" src="img/face.webp" alt="">
     <h1 id="title">한 손 도둑</h1>
     <div id="sum" hidden></div>
     <ul id="stars" hidden></ul>
-    <p id="msg"></p>
+    <p id="msg" role="status"></p>
+    <div id="purse"><span>지갑<b id="cash">0원</b></span><button id="shopBtn">가게</button></div>
+    <div id="goods" hidden></div>
     <div id="places" hidden></div>
     <button id="go" disabled>불러오는 중</button>
     <div id="row"><button id="again" hidden>처음부터</button><button id="menu" hidden>다른 장소</button><button id="snd">소리 켬</button></div>

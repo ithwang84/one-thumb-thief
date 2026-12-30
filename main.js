@@ -2,15 +2,17 @@
 import * as L from './logic.js';
 import M from './meta.js';
 import { LEVELS } from './levels.js';
+import { GEAR, BONE, SKINS } from './shop.js';
 const $ = id => document.getElementById(id), SN = Math.sin(54 * Math.PI / 180), CS = Math.cos(54 * Math.PI / 180), PI = Math.PI;
 const canvas = $('c'), g = canvas.getContext('2d'), AUTO = /[?&]auto\b/.test(location.search);
 const layer = () => { const c = document.createElement('canvas'), x = c.getContext('2d'); return { c, x }; };
 const B = layer(), LT = layer(), TMP = layer();       // 배경 / 불빛 / 가림
 const img = {}, packs = {};
 let bgs = {};
-let LV = LEVELS[0], G = L.create(LV), mode = 'title', view = null, sprk = [], floats = [], marks = [], endT = 0, shake = 0, alarmMix = 0, time = 0, seen = {};
-let save = { sound: true, lv: {} };
+let LV = LEVELS[0], G = L.create(LV), mode = 'title', shown = null, inShop = false, view = null, sprk = [], floats = [], marks = [], endT = 0, shake = 0, alarmMix = 0, time = 0, seen = {};
+let save = { sound: true, lv: {}, gear: {}, bones: 0, skins: [''], skin: '' };
 try { const o = JSON.parse(localStorage.getItem('thief-v1') || '{}'); save = { ...save, ...o }; if (o.best) { save.lv = { museum: { best: o.best, stars: o.stars }, ...save.lv }; delete save.best; delete save.stars; } } catch {}
+save.money ??= Object.values(save.lv).reduce((s, l) => s + (l.best || 0), 0);   // 가게가 생기기 전에 훔친 최고 기록만큼은 지갑에
 const rec = id => save.lv[id] || { best: 0, stars: [0, 0, 0] };
 const store = () => { try { localStorage.setItem('thief-v1', JSON.stringify(save)); } catch {} };
 const won = n => n.toLocaleString('ko-KR') + '원';
@@ -39,7 +41,7 @@ function conePath(c, e) {
   }
   c.closePath(); return [bx(e.x), by(e.z, .2)];
 }
-const lamps = () => G.guards.filter(e => e.type !== 'goose' && !e.asleep);
+const lamps = () => G.guards.filter(e => e.type !== 'goose' && !e.asleep && e.state !== 'eat');
 function camPath(c, m) {
   const F = L.T.camFov; c.beginPath(); c.moveTo(bx(m.x), by(m.z, .95));
   for (let i = 0; i <= 40; i++) { const a = m.dir - F + 2 * F * i / 40, r = L.ray(m.x, m.z, a, L.T.camSight); c.lineTo(bx(m.x + Math.sin(a) * r), by(m.z + Math.cos(a) * r)); }
@@ -91,11 +93,12 @@ function drawBack() {
 }
 
 // ───────── 캐릭터·물건 ─────────
-function actor(im, v, o, moving, squash = 1) {
+const TALL = { cat: 1.66, king: 1.66 };                 // 귀·왕관만큼 그림이 위로 긴 옷
+function actor(im, v, o, moving, squash = 1, top = 1.5) {
   const d = ((Math.round(o.dir / (PI / 4)) % 8) + 8) % 8, f = moving ? 1 + Math.floor(o.step / (2 * PI) * 6) % 6 : 0, c = M.cell, z = 1.9 * view.k;
   const x = X(o.x), y = Y(o.z);
   g.fillStyle = 'rgba(20,10,30,.32)'; g.beginPath(); g.ellipse(x, y, .3 * view.k, .19 * view.k, 0, 0, 7); g.fill();
-  g.drawImage(im, (d % 2 * 7 + f) * c, (v * 4 + (d >> 1)) * c, c, c, x - z / 2, y - 1.5 * view.k * squash, z, z * squash);
+  g.drawImage(im, (d % 2 * 7 + f) * c, (v * 4 + (d >> 1)) * c, c, c, x - z / 2, y - top * view.k * squash, z, z * squash);
 }
 const sack = kg => kg < 1 ? 0 : kg <= 3 ? 1 : kg <= 8 ? 2 : 3;
 function item(it, x, z, y, rot = 0) {
@@ -136,10 +139,11 @@ function draw() {
     g.strokeStyle = 'rgba(255,211,107,.6)'; g.fillStyle = 'rgba(255,211,107,.1)'; g.lineWidth = 2 * dpr; g.beginPath(); g.ellipse(X(e.x), Y(e.z), r * k, r * k * SN, 0, 0, 7); g.fill(); g.stroke();
   }
   // 앞뒤 순서대로
-  const list = [{ k: p.z, a: 1, f: () => actor(img.thief, sack(p.kg), p, p.moving && G.mode === 'play', p.moving || G.mode !== 'play' ? 1 : .86) }];
-  for (const e of G.guards) list.push({ k: e.z, a: 1, f: () => { const go = e.moving && G.mode === 'play', hot = e.state === 'chase';
+  const list = [{ k: p.z, a: 1, f: () => actor(img['thief-' + save.skin] || img.thief, sack(p.kg), p, p.moving && G.mode === 'play', p.moving || G.mode !== 'play' ? 1 : .86, img['thief-' + save.skin] && TALL[save.skin]) }];
+  for (const e of G.guards) list.push({ k: e.z, a: 1, f: () => { const go = e.moving && G.mode === 'play', hot = e.state === 'chase', eat = e.state === 'eat' && !go;
     if (e.type === 'goose') actor(img.goose, e.honk > 2.4 ? 1 : 0, e, go, e.honk > 2.4 ? 1 + .06 * Math.sin(time * 40) : 1);
-    else if (e.type === 'sleep') actor(img.clerk, e.asleep ? 0 : hot ? 2 : 1, e, go, e.asleep ? 1 + .02 * Math.sin(time * 2.4) : 1); else actor(img.guard, hot ? 1 : 0, e, go); } });
+    else if (e.type === 'sleep') actor(img.clerk, e.asleep ? 0 : hot ? 2 : 1, e, go, e.asleep ? 1 + .02 * Math.sin(time * 2.4) : 1); else actor(img.guard, hot ? 1 : 0, e, go, eat ? .92 + .05 * Math.sin(time * 14) : 1); } });
+  if (G.bone && G.bone.t >= 1) list.push({ k: G.bone.z + .05, f: () => item({ id: 'bone' }, G.bone.x, G.bone.z, 0) });
   for (const l of G.lasers) list.push({ k: l.z, f: () => drawLaser(l) });
   for (const it of G.loot) if (!it.taken) list.push({ k: it.floor ? it.z + .05 : it.k || it.z + .05, f: () => item(it, it.x, it.z, it.y) });
   const act = [p, ...G.guards].map(o => ({ x0: bx(o.x) - k, x1: bx(o.x) + k, y0: by(o.z) - 1.55 * k, y1: by(o.z) + .45 * k, z: o.z })), r = k / M.PX;
@@ -157,12 +161,14 @@ function draw() {
   list.sort((a, b) => a.k - b.k).forEach(o => o.f());
   for (const it of G.loot) if (!it.taken) sparkle(it);
   if (G.fly) { const f = G.fly, t = f.t; item(G.loot[f.i], f.x0 + (f.x1 - f.x0) * t, f.z0 + (f.z1 - f.z0) * t, .5 + Math.sin(t * PI) * 1.1 - .5 * t, t * 7); }
+  if (G.bone && G.bone.t < 1) { const f = G.bone, t = f.t; item({ id: 'bone' }, f.x0 + (f.x - f.x0) * t, f.z0 + (f.z - f.z0) * t, .5 + Math.sin(t * PI) * 1.1 - .5 * t, t * 9); }
   G.cams.forEach(drawCam);
   for (const e of G.guards) if (e.asleep) for (let i = 0; i < 3; i++) { const t = (time * .5 + i / 3) % 1; g.globalAlpha = Math.sin(t * PI); label('z', X(e.x + .35 + t * .35), Y(e.z, 1.7 + t * .9), (.26 + t * .2) * k, '#fff3dc'); g.globalAlpha = 1; }
   // 경비 머리 위 표시
   for (const e of G.guards) {
     const x = X(e.x), y = Y(e.z) - 1.62 * k;
-    if (e.state === 'chase') label('!', x, y, .66 * k, '#ff5b45', '#fff3dc');
+    if (e.state === 'eat') { if (!e.moving) label('냠냠', x, y + Math.sin(time * 12) * .05 * k, .36 * k, '#fff3dc'); }
+    else if (e.state === 'chase') label('!', x, y, .66 * k, '#ff5b45', '#fff3dc');
     else if (e.spot > .04 || e.state === 'look' || e.state === 'run') {
       label('?', x, y, .56 * k, '#ffd36b');
       if (e.spot > .04) meter(x, y + .05 * k, e.spot);
@@ -186,7 +192,7 @@ canvas.addEventListener('pointermove', e => {
 });
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, e => { if (e.pointerId === stick.id) stick.id = null; });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('keydown', e => { if (/^Arrow|^Space/.test(e.code) && mode === 'play') e.preventDefault(); if (!e.repeat && e.code === 'Space' && mode === 'play') L.throwItem(G); if (e.code === 'Escape' && mode === 'play') pause(); keys.add(e.code); });
+addEventListener('keydown', e => { if (/^Arrow|^Space/.test(e.code) && mode === 'play') e.preventDefault(); if (!e.repeat && e.code === 'Space' && mode === 'play') L.throwItem(G); if (!e.repeat && e.code === 'KeyB') throwBone(); if (e.code === 'Escape' && mode === 'play') pause(); keys.add(e.code); });
 addEventListener('keyup', e => keys.delete(e.code));
 const drop = () => { keys.clear(); stick.id = null; };
 addEventListener('blur', drop);
@@ -196,6 +202,8 @@ function input() {
   const on = (...c) => c.some(k => keys.has(k)) ? 1 : 0;
   return { x: on('ArrowRight', 'KeyD') - on('ArrowLeft', 'KeyA'), z: on('ArrowDown', 'KeyS') - on('ArrowUp', 'KeyW') };
 }
+const throwBone = () => { if (mode === 'play' && L.throwBone(G)) { save.bones--; store(); hud(); } };
+$('bone').addEventListener('pointerdown', e => { e.preventDefault(); throwBone(); });
 $('throw').addEventListener('pointerdown', e => { e.preventDefault(); if (mode === 'play') L.throwItem(G); });
 
 // ───────── 소리 ─────────
@@ -222,6 +230,9 @@ const FX = {
   zap([, x, z]) { floats.push({ s: '찌릿! 레이저', x, z, t: 0, c: '#ff8a6a' }); tone(1800, 0, .3, 'sawtooth', .06, 200); buzz(120); shake = .5; },
   lost([, x, z]) { floats.push({ s: '어디 갔지?', x, z, t: 0, c: '#fff3dc' }); },
   throw() { tone(500, 0, .2, 'sine', .1, 900); hud(); },
+  bone() { tone(420, 0, .2, 'sine', .1, 760); },
+  plop([, x, z]) { tone(700, 0, .07, 'triangle', .08); marks.push({ x, z, r: 1.2, t: 0, c: '#fff3dc' }); },
+  eat() { for (const a of [0, .2, .4]) tone(260, a, .08, 'triangle', .1, 180); },
   clank([, x, z]) { tone(1400, 0, .08, 'square', .05); tone(900, .06, .1, 'square', .04); marks.push({ x, z, r: L.T.throwNoise, t: 0, c: '#7ff0c8' }); },
   caught() { tone(420, 0, .5, 'sawtooth', .08, 110); buzz(200); shake = 1; },
   won() { [520, 660, 780, 1040].forEach((f, i) => tone(f, i * .1, .2)); },
@@ -235,29 +246,60 @@ function hud() {
   const p = G.p; $('money').textContent = won(p.value); $('bagText').textContent = p.kg ? `가방 ${p.kg}kg` : '가방 비었음';
   $('fill').style.width = p.kg / LV.loot.reduce((s, l) => s + l.kg, 0) * 100 + '%'; $('fill').style.background = p.kg > 11 ? '#ff6f5c' : p.kg > 5 ? '#ffd36b' : '#7fe3c0';
   $('throw').hidden = !p.bag.length || mode !== 'play'; $('hint').classList.toggle('side', !$('throw').hidden);
+  $('bone').hidden = !G.bones || mode !== 'play'; $('hint').classList.toggle('bone', !$('bone').hidden);
 }
 const STAR = on => `<svg viewBox="-12 -12 24 24"><path d="M0-10 2.9-3.7 9.8-3 4.6 1.6 6.1 8.4 0 4.9-6.1 8.4-4.6 1.6-9.8-3-2.9-3.7Z" fill="${on ? '#ffc93c' : '#d9c7a4'}" stroke="#3a2420" stroke-width="2" stroke-linejoin="round"/></svg>`;
 const showStars = s => { $('stars').hidden = false; $('stars').innerHTML = ['탈출', '안 들키기', '싹쓸이'].map((n, i) => `<li>${STAR(s[i])}${n}</li>`).join(''); };
+const face = () => { $('face').src = `img/face${save.skin && '-' + save.skin}.webp`; };
 function panel(o) {
+  shown = o; inShop = false; face(); $('goods').hidden = true; $('card').classList.remove('shop'); $('purse').hidden = !!o.noFace; $('shopBtn').hidden = false; $('cash').textContent = won(save.money); $('row').hidden = false;
   $('title').textContent = o.title; $('msg').textContent = o.msg || ''; $('sum').hidden = !o.sum; $('sum').textContent = o.sum || ''; $('stars').hidden = true; if (o.stars) showStars(o.stars);
   $('go').textContent = o.go; $('again').hidden = !o.again; $('menu').hidden = !o.menu; $('places').hidden = !o.pick; $('go').hidden = !!o.pick; $('card').classList.toggle('pick', !!o.pick); $('face').hidden = !!o.noFace; $('face').classList.toggle('sad', !!o.sad); $('panel').hidden = false; siren(false); hud();
 }
 function start() {
-  G = L.create(LV); mode = 'play'; floats = []; marks = []; alarmMix = 0; shake = 0; endT = 0; bt = 0; $('banner').classList.remove('on'); drop(); $('panel').hidden = true; hud(); hint('화면을 누른 채 끌어서 움직여요'); seen = { t0: 1 };
+  G = L.create(LV, save.gear, save.bones); mode = 'play'; floats = []; marks = []; alarmMix = 0; shake = 0; endT = 0; bt = 0; $('banner').classList.remove('on'); drop(); $('panel').hidden = true; hud(); hint('화면을 누른 채 끌어서 움직여요'); seen = { t0: 1 };
 }
 function pause() { mode = 'pause'; panel({ title: '잠깐 멈춤', go: '이어 하기', again: true, menu: true, noFace: true, msg: '물건을 담을수록 느려지고\n발소리(초록 점선)가 커져요.' }); }
 function finish() {
   mode = 'end';
   if (G.mode === 'won') {
-const s = L.stars(G), v = G.p.value, old = rec(LV.id), best = v > old.best; save.lv[LV.id] = { best: Math.max(v, old.best), stars: old.stars.map((o, i) => o || +s[i]) }; store();
-    panel({ title: s[2] ? '싹쓸이 성공!' : '탈출 성공!', sum: won(v), stars: s, go: '한 번 더', menu: true, msg: best ? '새 기록이에요!' : `최고 기록 ${won(old.best)}` });
+    const s = L.stars(G), v = G.p.value, old = rec(LV.id), best = v > old.best; save.lv[LV.id] = { best: Math.max(v, old.best), stars: old.stars.map((o, i) => o || +s[i]) }; save.money += v; store();
+    panel({ title: s[2] ? '싹쓸이 성공!' : '탈출 성공!', sum: won(v), stars: s, go: '한 번 더', menu: true, msg: best ? '새 기록이에요! 지갑에 넣었어요.' : `지갑에 넣었어요. 최고 기록 ${won(old.best)}` });
   } else panel({ title: '잡혔어요', sad: true, menu: true, go: '다시 하기', msg: `${G.why}.\n${G.p.value ? `${won(G.p.value)}어치를 다 잃었어요.` : '아직 훔친 게 없었어요.'}` });
 }
 const wakeAudio = () => { try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} };
 $('go').onclick = () => {
-  wakeAudio(); $('go').blur(); if (mode === 'pause') { mode = 'play'; $('panel').hidden = true; hud(); if (G.alarm) siren(true); } else start();
+  wakeAudio(); $('go').blur(); if (inShop) return shown.pick ? pick() : panel(shown); if (mode === 'pause') { mode = 'play'; $('panel').hidden = true; hud(); if (G.alarm) siren(true); } else start();
 };
 $('again').onclick = start; $('menu').onclick = () => pick(); $('pause').onclick = () => { if (mode === 'play') pause(); };
+
+// ───────── 가게 ─────────
+const LEVELDOT = n => `<span class="lv" aria-label="${n}단계">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+const buy = (key, price, text = won(price)) => `<button class="buy${price > save.money ? ' poor' : ''}" data-k="${key}">${text}</button>`, done = t => `<button class="buy done" disabled>${t}</button>`;
+function goods() {
+  $('cash').textContent = won(save.money);
+  const row = (q, extra, b) => `<div class="good"><img src="img/shop/${q.id}.webp" alt=""><div><strong>${q.name}${extra}</strong><small>${q.text}</small></div>${b}</div>`;
+  $('goods').innerHTML = GEAR.map(q => { const n = save.gear[q.id] || 0; return row(q, LEVELDOT(n), n < q.price.length ? buy(q.id, q.price[n]) : done('최고 단계')); }).join('')
+    + row(BONE, save.bones ? ` ${save.bones}개` : '', save.bones < BONE.max ? buy('bone', BONE.price) : done('가득 찼어요'))
+    + `<div id="skins">${SKINS.map(q => `<div><img src="img/face${q.id && '-' + q.id}.webp" alt="">${q.name}${save.skin === q.id ? done('입음') : save.skins.includes(q.id) ? `<button class="buy" data-k="skin:${q.id}">입기</button>` : buy('skin:' + q.id, q.price, q.price.toLocaleString('ko-KR'))}</div>`).join('')}</div>`;
+}
+function shop() {
+  const o = shown; panel({ title: '가게', go: '닫기', msg: '훔친 돈으로 장비를 사요.' }); shown = o; inShop = true;
+  $('face').hidden = true; $('shopBtn').hidden = true; $('row').hidden = true; $('goods').hidden = false; $('card').classList.add('shop'); goods(); $('panel').scrollTop = 0;
+}
+$('shopBtn').onclick = () => { wakeAudio(); shop(); };
+const wear = async id => { if (id && !img['thief-' + id]) await load('thief-' + id, `thief-${id}.webp`); save.skin = id; };
+$('goods').onclick = async e => {
+  const k = e.target.closest('button')?.dataset.k; if (k === undefined || busy) return;
+  const say = s => { $('msg').textContent = s; }, poor = p => { if (save.money >= p) return false; say(`${won(p - save.money)} 모자라요.`); tone(240, 0, .16, 'triangle', .1, 180); return true; };
+  const paid = s => { say(s); [660, 880, 1170].forEach((f, i) => tone(f, i * .08, .14)); buzz(20); };
+  if (k.startsWith('skin:')) {
+    const q = SKINS.find(q => q.id === k.slice(5)), own = save.skins.includes(q.id); if (!own && poor(q.price)) return;
+    busy = true; try { await wear(q.id); if (!own) { save.money -= q.price; save.skins.push(q.id); } paid(`${q.name} 옷을 입었어요.`); } catch { say('그림을 못 불러왔어요. 다시 눌러 주세요.'); } busy = false;
+  } else if (k === 'bone') { if (poor(BONE.price)) return; save.money -= BONE.price; save.bones++; paid('뼈다귀는 한 판에 하나 던질 수 있어요.'); }
+  else { const q = GEAR.find(q => q.id === k), n = save.gear[k] || 0, p = q.price[n]; if (poor(p)) return; save.money -= p; save.gear[k] = n + 1; paid(`${q.name} ${n + 1}단계! ${q.text}.`); }
+  store(); goods();
+};
 const sndText = () => { $('snd').textContent = save.sound ? '소리 켬' : '소리 끔'; };
 $('snd').onclick = () => { save.sound = !save.sound; store(); sndText(); }; sndText();
 
@@ -274,10 +316,11 @@ function tick(dt) {
     if (p.moving) { if ((stepK += dt * L.speedOf(G)) > .85) { stepK = 0; tone(150 + Math.random() * 40, 0, .05, 'sine', .05 + p.kg * .004, 80); } }
     if (seen.t0 && !seen.t1 && p.moving) { seen.t1 = G.clock; hint(LV.note, 4); }
     if (seen.t1 && !seen.t2 && G.clock - seen.t1 > 4) { seen.t2 = 1; hint('손을 떼면 숨고, 살살 끌면 조용해요', 3.5); }
+    if (seen.t2 === 1 && !seen.bone && G.bones && G.clock - seen.t1 > 8) { seen.bone = 1; hint('뼈다귀를 던지면 강아지가 먹으러 가요', 3.5); }
     if (!seen.heavy && p.kg > 5 && G.clock > 6) { seen.heavy = 1; hint('무거우면 던져요. 소리로 경비를 꾀어요', 3.5); }
   }
   for (const e of G.events.splice(0)) FX[e[0]]?.(e);
-  if (G.mode !== 'play' && !endT) { endT = .001; hint(''); siren(false); $('throw').hidden = true; }
+  if (G.mode !== 'play' && !endT) { endT = .001; hint(''); siren(false); $('throw').hidden = $('bone').hidden = true; }
   if (endT && (endT += dt) > (G.mode === 'won' ? .5 : .9)) finish();
 }
 let last = 0;
@@ -304,9 +347,9 @@ $('places').onclick = async e => {
 };
 async function boot() {
   $('msg').textContent = '몰래 들어가 보물을 훔쳐 나오세요.';
-  await Promise.all([load('thief', 'thief.webp'), load('guard', 'guard.webp'), load('items', 'items.webp'), open(LEVELS[0])]);
+  await Promise.all([load('thief', 'thief.webp'), load('guard', 'guard.webp'), load('items', 'items.webp'), wear(save.skin).catch(() => { save.skin = ''; }), open(LEVELS[0])]);
   try { await Promise.race([document.fonts.load('20px Jua', '출구'), new Promise(r => setTimeout(r, 1500))]); } catch {}
   resize(); new ResizeObserver(resize).observe($('app')); $('go').disabled = false; pick(); $('title').textContent = '한 손 도둑'; $('msg').textContent = '어디를 털까요?'; requestAnimationFrame(frame);
-  if (AUTO) window.__t = { L, LEVELS, get G() { return G; }, get mode() { return mode; }, hud, tick, draw };
+  if (AUTO) window.__t = { L, LEVELS, get G() { return G; }, get mode() { return mode; }, hud, tick, draw, get save() { return save; } };
 }
 boot().catch(() => { $('go').textContent = '다시 불러오기'; $('go').disabled = false; $('go').onclick = () => location.reload(); $('msg').textContent = '그림을 못 불러왔어요. 인터넷을 확인해 주세요.'; });
