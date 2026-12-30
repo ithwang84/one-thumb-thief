@@ -1,14 +1,17 @@
 // 한 손 도둑 — 그림·조작·소리 (규칙은 logic.js, 그림은 tools/bake.js 로 찍은 것)
 import * as L from './logic.js';
 import M from './meta.js';
+import { LEVELS } from './levels.js';
 const $ = id => document.getElementById(id), SN = Math.sin(54 * Math.PI / 180), CS = Math.cos(54 * Math.PI / 180), PI = Math.PI;
 const canvas = $('c'), g = canvas.getContext('2d'), AUTO = /[?&]auto\b/.test(location.search);
 const layer = () => { const c = document.createElement('canvas'), x = c.getContext('2d'); return { c, x }; };
 const B = layer(), LT = layer(), TMP = layer();       // 배경 / 불빛 / 가림
-const img = {};
-let G = L.create(), mode = 'title', view = null, sprk = [], floats = [], marks = [], endT = 0, shake = 0, alarmMix = 0, time = 0, seen = {};
-let save = { best: 0, stars: [0, 0, 0], sound: true };
-try { save = { ...save, ...JSON.parse(localStorage.getItem('thief-v1') || '{}') }; } catch {}
+const img = {}, packs = {};
+let bgs = {};
+let LV = LEVELS[0], G = L.create(LV), mode = 'title', view = null, sprk = [], floats = [], marks = [], endT = 0, shake = 0, alarmMix = 0, time = 0, seen = {};
+let save = { sound: true, lv: {} };
+try { const o = JSON.parse(localStorage.getItem('thief-v1') || '{}'); save = { ...save, ...o }; if (o.best) { save.lv = { museum: { best: o.best, stars: o.stars }, ...save.lv }; delete save.best; delete save.stars; } } catch {}
+const rec = id => save.lv[id] || { best: 0, stars: [0, 0, 0] };
 const store = () => { try { localStorage.setItem('thief-v1', JSON.stringify(save)); } catch {} };
 const won = n => n.toLocaleString('ko-KR') + '원';
 
@@ -26,7 +29,7 @@ const bx = x => x * view.k, by = (z, y = 0) => (z * SN - y * CS - M.Y0) * view.k
 
 // ───────── 불빛 ─────────
 function conePath(c, e) {
-  const F = L.TUNE.fov, sight = L.TUNE.sight, d = e.dir, sn = Math.sin(d), cs = Math.cos(d);
+  const F = L.T.fov, sight = L.T.sight, d = e.dir, sn = Math.sin(d), cs = Math.cos(d);
   const tx = e.x + sn * .55 + cs * .28, tz = e.z + cs * .55 - sn * .28;         // 손전등 끝
   c.beginPath(); c.moveTo(bx(tx), by(tz, .42));
   for (let i = 0; i <= 56; i++) {
@@ -36,28 +39,55 @@ function conePath(c, e) {
   }
   c.closePath(); return [bx(e.x), by(e.z, .2)];
 }
+const lamps = () => G.guards.filter(e => e.type !== 'goose' && !e.asleep);
+function camPath(c, m) {
+  const F = L.T.camFov; c.beginPath(); c.moveTo(bx(m.x), by(m.z, .95));
+  for (let i = 0; i <= 40; i++) { const a = m.dir - F + 2 * F * i / 40, r = L.ray(m.x, m.z, a, L.T.camSight); c.lineTo(bx(m.x + Math.sin(a) * r), by(m.z + Math.cos(a) * r)); }
+  c.closePath(); return [bx(m.x), by(m.z)];
+}
+function drawCam(m) {
+  const k = view.k; g.save(); g.translate(X(m.x), Y(m.z, 1.05)); g.lineWidth = .05 * k; g.strokeStyle = '#2b1a1f';
+  g.fillStyle = '#8d97a8'; g.beginPath(); g.arc(0, 0, .17 * k, 0, 7); g.fill(); g.stroke(); g.rotate(Math.atan2(Math.cos(m.dir) * SN, Math.sin(m.dir)));
+  g.fillStyle = '#eef2f6'; g.beginPath(); g.roundRect(-.14 * k, -.13 * k, .46 * k, .26 * k, .07 * k); g.fill(); g.stroke();
+  g.fillStyle = '#2b1a1f'; g.beginPath(); g.arc(.33 * k, 0, .1 * k, 0, 7); g.fill(); g.fillStyle = m.spot > .05 || Math.sin(time * 6) > 0 ? '#ff4a3a' : '#7a2a24'; g.beginPath(); g.arc(-.03 * k, 0, .05 * k, 0, 7); g.fill(); g.restore();
+  if (m.spot > .04) meter(X(m.x), Y(m.z, 1.45), m.spot);
+}
+function meter(x, y, v) { const k = view.k, d = view.dpr, w = .9 * k; g.fillStyle = '#3a2420'; g.beginPath(); g.roundRect(x - w / 2 - 2 * d, y, w + 4 * d, .19 * k, .1 * k); g.fill(); g.fillStyle = v > .6 ? '#ff5b45' : '#ffd36b'; g.beginPath(); g.roundRect(x - w / 2, y + 2 * d, w * Math.min(1, v), Math.max(1, .19 * k - 4 * d), .08 * k); g.fill(); }
+function drawLaser(l) {
+  const k = view.k, x0 = X(l.x0 + .04), x1 = X(l.x1 - .04), ph = L.laserAt(l, G.clock), soon = !l.lit && ph > l.off - .5;
+  for (const h of [.16, .44, .72]) {
+    const y = Y(l.z, h);
+    if (l.lit) { g.strokeStyle = 'rgba(255,60,50,.35)'; g.lineWidth = .16 * k; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); g.strokeStyle = '#ffd9d0'; g.lineWidth = .045 * k; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); }
+    else if (soon && Math.sin(time * 40) > 0) { g.strokeStyle = 'rgba(255,90,70,.55)'; g.lineWidth = .03 * k; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); }
+    for (const x of [x0, x1]) { g.fillStyle = l.lit || soon ? '#ff4a3a' : '#5c2a2a'; g.strokeStyle = '#2b1a1f'; g.lineWidth = .03 * k; g.beginPath(); g.arc(x, y, .065 * k, 0, 7); g.fill(); g.stroke(); }
+  }
+}
 function drawBack() {
-  const { x } = B, w = B.c.width, h = B.c.height, k = view.k, R = L.TUNE.sight * k;
-  x.globalAlpha = 1; x.drawImage(img.night, 0, 0, w, h);
+  const { x } = B, w = B.c.width, h = B.c.height, k = view.k, R = L.T.sight * k;
+  x.globalAlpha = 1; x.drawImage(bgs.night, 0, 0, w, h);
   const am = alarmMix * (.72 + .28 * Math.sin(time * 5));
-  if (am > .01) { x.globalAlpha = am; x.drawImage(img.alarm, 0, 0, w, h); x.globalAlpha = 1; }
+  if (am > .01) { x.globalAlpha = am; x.drawImage(bgs.alarm, 0, 0, w, h); x.globalAlpha = 1; }
   const l = LT.x; l.globalCompositeOperation = 'source-over'; l.clearRect(0, 0, w, h);
-  for (const e of G.guards) {
+  for (const e of lamps()) {
     const [cx, cy] = conePath(l, e), q = l.createRadialGradient(cx, cy, 0, cx, cy, R);
     q.addColorStop(0, '#fff'); q.addColorStop(.6, '#ffffffd0'); q.addColorStop(1, '#ffffff70'); l.fillStyle = q; l.fill();
   }
-  l.globalCompositeOperation = 'source-in'; l.drawImage(img.lit, 0, 0, w, h); x.drawImage(LT.c, 0, 0);
-  for (const e of G.guards) {
+  l.globalCompositeOperation = 'source-in'; l.drawImage(bgs.lit, 0, 0, w, h); x.drawImage(LT.c, 0, 0);
+  for (const c of G.cams) {
+    const [cx, cy] = camPath(x, c), q = x.createRadialGradient(cx, cy, 0, cx, cy, L.T.camSight * k), a = c.spot > .05 ? '255,80,60' : '90,210,255';
+    q.addColorStop(0, `rgba(${a},.55)`); q.addColorStop(1, `rgba(${a},.2)`); x.globalAlpha = c.rest ? .35 : 1; x.fillStyle = q; x.fill(); x.globalAlpha = 1;
+  }
+  for (const e of lamps()) {
     const [cx, cy] = conePath(x, e), hot = e.state === 'chase', q = x.createRadialGradient(cx, cy, 0, cx, cy, R), c = hot ? '255,70,40' : e.state === 'look' ? '255,150,40' : '255,214,90';
     q.addColorStop(0, `rgba(${c},.5)`); q.addColorStop(1, `rgba(${c},${hot ? .3 : .16})`); x.fillStyle = q; x.fill();
     const p = G.p, d = L.dist(e, p), a = L.angle(e, p);                             // 불빛 속 도둑 그림자
-    if (d < L.TUNE.sight && d > .5 && Math.abs(L.turn(a, e.dir)) < L.TUNE.fov && L.ray(e.x, e.z, a, d) >= d) {
+    if (d < L.T.sight && d > .5 && Math.abs(L.turn(a, e.dir)) < L.T.fov && L.ray(e.x, e.z, a, d) >= d) {
       const len = Math.min(1.7, L.ray(p.x, p.z, a, 1.7)), sx = Math.sin(a), sz = Math.cos(a);
       x.fillStyle = 'rgba(30,14,40,.38)'; x.beginPath(); x.moveTo(bx(p.x + sz * .2), by(p.z - sx * .2)); x.lineTo(bx(p.x + sx * len + sz * .34), by(p.z + sz * len - sx * .34)); x.lineTo(bx(p.x + sx * len - sz * .34), by(p.z + sz * len + sx * .34)); x.lineTo(bx(p.x - sz * .2), by(p.z + sx * .2)); x.fill();
     }
   }
-  x.drawImage(img.topsNight, 0, 0, w, h);
-  if (am > .01) { x.globalAlpha = am; x.drawImage(img.topsAlarm, 0, 0, w, h); x.globalAlpha = 1; }
+  x.drawImage(bgs.topsNight, 0, 0, w, h);
+  if (am > .01) { x.globalAlpha = am; x.drawImage(bgs.topsAlarm, 0, 0, w, h); x.globalAlpha = 1; }
 }
 
 // ───────── 캐릭터·물건 ─────────
@@ -69,9 +99,9 @@ function actor(im, v, o, moving, squash = 1) {
 }
 const sack = kg => kg < 1 ? 0 : kg <= 3 ? 1 : kg <= 8 ? 2 : 3;
 function item(it, x, z, y, rot = 0) {
-  const q = M.items, i = q.ids.indexOf(it.id), r = view.k / M.PX;
+  const q = M.items, i = q.ids.indexOf(it.id), r = view.k / M.PX, c = q.cols;
   g.save(); g.translate(X(x), Y(z, y)); if (rot) { g.translate(0, -.25 * view.k); g.rotate(rot); g.translate(0, .25 * view.k); }
-  g.drawImage(img.items, i * q.w, 0, q.w, q.h, -q.ax * r, -q.ay * r, q.w * r, q.h * r); g.restore();
+  g.drawImage(img.items, i % c * q.w, Math.floor(i / c) * q.h, q.w, q.h, -q.ax * r, -q.ay * r, q.w * r, q.h * r); g.restore();
 }
 function star(x, y, r, c) {
   if (r < .5) return; g.save(); g.translate(x, y); g.scale(r, r); g.beginPath(); g.moveTo(0, -1);
@@ -101,17 +131,24 @@ function draw() {
   // 발소리
   const n = L.noiseOf(G);
   if (n && mode === 'play') { g.save(); g.strokeStyle = 'rgba(127,240,200,.8)'; g.lineWidth = 2 * dpr; g.setLineDash([6 * dpr, 6 * dpr]); g.beginPath(); g.ellipse(X(p.x), Y(p.z), n * k, n * k * SN, 0, 0, 7); g.stroke(); g.restore(); }
+  if (mode === 'play') for (const e of G.guards) {                    // 귀 밝은 친구들의 귀 범위
+    const r = e.type === 'goose' ? L.T.gooseEar : e.asleep ? L.T.sleepEar : 0; if (!r) continue;
+    g.strokeStyle = 'rgba(255,211,107,.6)'; g.fillStyle = 'rgba(255,211,107,.1)'; g.lineWidth = 2 * dpr; g.beginPath(); g.ellipse(X(e.x), Y(e.z), r * k, r * k * SN, 0, 0, 7); g.fill(); g.stroke();
+  }
   // 앞뒤 순서대로
   const list = [{ k: p.z, a: 1, f: () => actor(img.thief, sack(p.kg), p, p.moving && G.mode === 'play', p.moving || G.mode !== 'play' ? 1 : .86) }];
-  for (const e of G.guards) list.push({ k: e.z, a: 1, f: () => actor(img.guard, e.state === 'chase' ? 1 : 0, e, e.moving && G.mode === 'play') });
-  for (const it of G.loot) if (!it.taken) list.push({ k: it.z + .05, f: () => item(it, it.x, it.z, it.y) });
+  for (const e of G.guards) list.push({ k: e.z, a: 1, f: () => { const go = e.moving && G.mode === 'play', hot = e.state === 'chase';
+    if (e.type === 'goose') actor(img.goose, e.honk > 2.4 ? 1 : 0, e, go, e.honk > 2.4 ? 1 + .06 * Math.sin(time * 40) : 1);
+    else if (e.type === 'sleep') actor(img.clerk, e.asleep ? 0 : hot ? 2 : 1, e, go, e.asleep ? 1 + .02 * Math.sin(time * 2.4) : 1); else actor(img.guard, hot ? 1 : 0, e, go); } });
+  for (const l of G.lasers) list.push({ k: l.z, f: () => drawLaser(l) });
+  for (const it of G.loot) if (!it.taken) list.push({ k: it.floor ? it.z + .05 : it.k || it.z + .05, f: () => item(it, it.x, it.z, it.y) });
   const act = [p, ...G.guards].map(o => ({ x0: bx(o.x) - k, x1: bx(o.x) + k, y0: by(o.z) - 1.55 * k, y1: by(o.z) + .45 * k, z: o.z })), r = k / M.PX;
-  for (const o of M.occ) {
+  for (const o of M.occ[LV.id]) {
     const x = o.x * r, y = o.y * r, w = o.w * r, h = o.h * r;
     if (!act.some(a => a.z < o.k && a.x0 < x + w && a.x1 > x && a.y0 < y + h && a.y1 > y)) continue;
     list.push({ k: o.k, f: () => {
       const t = TMP.x, x0 = Math.floor(x) - 1, y0 = Math.floor(y) - 1, w0 = Math.ceil(w) + 3, h0 = Math.ceil(h) + 3;
-      t.save(); t.beginPath(); t.rect(x0, y0, w0, h0); t.clip(); t.clearRect(x0, y0, w0, h0); t.drawImage(img.mask, 0, o.sy, o.w, o.h, x, y, w, h);
+      t.save(); t.beginPath(); t.rect(x0, y0, w0, h0); t.clip(); t.clearRect(x0, y0, w0, h0); t.drawImage(bgs.mask, 0, o.sy, o.w, o.h, x, y, w, h);
       t.globalCompositeOperation = 'source-in'; t.drawImage(B.c, 0, 0); t.restore();
       const cx = Math.max(0, x0), cy = Math.max(0, y0), cw = Math.min(TMP.c.width - cx, w0), ch = Math.min(TMP.c.height - cy, h0);
       g.drawImage(TMP.c, cx, cy, cw, ch, Math.round(view.ox) + cx, Math.round(view.oy + M.Y0 * k) + cy, cw, ch);
@@ -120,13 +157,15 @@ function draw() {
   list.sort((a, b) => a.k - b.k).forEach(o => o.f());
   for (const it of G.loot) if (!it.taken) sparkle(it);
   if (G.fly) { const f = G.fly, t = f.t; item(G.loot[f.i], f.x0 + (f.x1 - f.x0) * t, f.z0 + (f.z1 - f.z0) * t, .5 + Math.sin(t * PI) * 1.1 - .5 * t, t * 7); }
+  G.cams.forEach(drawCam);
+  for (const e of G.guards) if (e.asleep) for (let i = 0; i < 3; i++) { const t = (time * .5 + i / 3) % 1; g.globalAlpha = Math.sin(t * PI); label('z', X(e.x + .35 + t * .35), Y(e.z, 1.7 + t * .9), (.26 + t * .2) * k, '#fff3dc'); g.globalAlpha = 1; }
   // 경비 머리 위 표시
   for (const e of G.guards) {
     const x = X(e.x), y = Y(e.z) - 1.62 * k;
     if (e.state === 'chase') label('!', x, y, .66 * k, '#ff5b45', '#fff3dc');
-    else if (e.spot > .04 || e.state === 'look') {
+    else if (e.spot > .04 || e.state === 'look' || e.state === 'run') {
       label('?', x, y, .56 * k, '#ffd36b');
-      if (e.spot > .04) { const w = .9 * k; g.fillStyle = '#3a2420'; g.beginPath(); g.roundRect(x - w / 2 - 2 * dpr, y + .05 * k, w + 4 * dpr, .19 * k, .1 * k); g.fill(); g.fillStyle = e.spot > .6 ? '#ff5b45' : '#ffd36b'; g.beginPath(); g.roundRect(x - w / 2, y + .05 * k + 2 * dpr, w * Math.min(1, e.spot), .19 * k - 4 * dpr, .08 * k); g.fill(); }
+      if (e.spot > .04) meter(x, y + .05 * k, e.spot);
     }
   }
   for (const m of marks) { g.globalAlpha = 1 - m.t; g.strokeStyle = m.c; g.lineWidth = 4 * dpr; g.beginPath(); g.ellipse(X(m.x), Y(m.z), m.r * m.t * k, m.r * m.t * k * SN, 0, 0, 7); g.stroke(); g.globalAlpha = 1; }
@@ -177,9 +216,13 @@ const FX = {
   alarm() { siren(true); banner('경보! 출구로 뛰어!', 2.4); shake = .6; },
   huh() { tone(420, 0, .12); tone(560, .1, .14); },
   chase([, x, z]) { tone(300, 0, .12, 'square', .06); tone(300, .14, .12, 'square', .06); tone(450, .28, .2, 'square', .06); marks.push({ x, z, r: 1.6, t: 0, c: '#ff5b45' }); buzz([40, 40, 40]); if (!seen.chase) { seen.chase = 1; hint('들켰어요! 불빛 밖으로 도망쳐요', 3); } },
+  wake([, x, z]) { floats.push({ s: '으응? 누구야', x, z, t: 0, c: '#fff3dc' }); tone(360, 0, .18, 'triangle', .1, 520); },
+  honk([, x, z]) { floats.push({ s: '꽥꽥!', x, z, t: 0, c: '#ff9d3c' }); marks.push({ x, z, r: 3, t: 0, c: '#ff9d3c' }); for (const a of [0, .17, .34]) tone(520, a, .13, 'sawtooth', .07, 330); buzz(50); },
+  cam([, x, z]) { floats.push({ s: 'CCTV에 찍혔어요!', x: Math.max(2.3, Math.min(6.7, x)), z, t: 0, c: '#8fe3ff' }); tone(1200, 0, .1, 'square', .05); tone(1200, .15, .1, 'square', .05); buzz([40, 40, 40]); shake = .3; },
+  zap([, x, z]) { floats.push({ s: '찌릿! 레이저', x, z, t: 0, c: '#ff8a6a' }); tone(1800, 0, .3, 'sawtooth', .06, 200); buzz(120); shake = .5; },
   lost([, x, z]) { floats.push({ s: '어디 갔지?', x, z, t: 0, c: '#fff3dc' }); },
   throw() { tone(500, 0, .2, 'sine', .1, 900); hud(); },
-  clank([, x, z]) { tone(1400, 0, .08, 'square', .05); tone(900, .06, .1, 'square', .04); marks.push({ x, z, r: L.TUNE.throwNoise, t: 0, c: '#7ff0c8' }); },
+  clank([, x, z]) { tone(1400, 0, .08, 'square', .05); tone(900, .06, .1, 'square', .04); marks.push({ x, z, r: L.T.throwNoise, t: 0, c: '#7ff0c8' }); },
   caught() { tone(420, 0, .5, 'sawtooth', .08, 110); buzz(200); shake = 1; },
   won() { [520, 660, 780, 1040].forEach((f, i) => tone(f, i * .1, .2)); },
 };
@@ -188,34 +231,33 @@ const FX = {
 let bt = 0, ht = 0, stepK = 0;
 const banner = (s, t) => { $('banner').textContent = s; $('banner').classList.add('on'); bt = t; };
 const hint = (s, t = 1e9) => { $('hint').textContent = s; ht = t; };
-const MAXKG = L.LOOT.reduce((s, l) => s + l.kg, 0);
 function hud() {
   const p = G.p; $('money').textContent = won(p.value); $('bagText').textContent = p.kg ? `가방 ${p.kg}kg` : '가방 비었음';
-  $('fill').style.width = p.kg / MAXKG * 100 + '%'; $('fill').style.background = p.kg > 11 ? '#ff6f5c' : p.kg > 5 ? '#ffd36b' : '#7fe3c0';
+  $('fill').style.width = p.kg / LV.loot.reduce((s, l) => s + l.kg, 0) * 100 + '%'; $('fill').style.background = p.kg > 11 ? '#ff6f5c' : p.kg > 5 ? '#ffd36b' : '#7fe3c0';
   $('throw').hidden = !p.bag.length || mode !== 'play'; $('hint').classList.toggle('side', !$('throw').hidden);
 }
 const STAR = on => `<svg viewBox="-12 -12 24 24"><path d="M0-10 2.9-3.7 9.8-3 4.6 1.6 6.1 8.4 0 4.9-6.1 8.4-4.6 1.6-9.8-3-2.9-3.7Z" fill="${on ? '#ffc93c' : '#d9c7a4'}" stroke="#3a2420" stroke-width="2" stroke-linejoin="round"/></svg>`;
 const showStars = s => { $('stars').hidden = false; $('stars').innerHTML = ['탈출', '안 들키기', '싹쓸이'].map((n, i) => `<li>${STAR(s[i])}${n}</li>`).join(''); };
 function panel(o) {
   $('title').textContent = o.title; $('msg').textContent = o.msg || ''; $('sum').hidden = !o.sum; $('sum').textContent = o.sum || ''; $('stars').hidden = true; if (o.stars) showStars(o.stars);
-  $('go').textContent = o.go; $('again').hidden = !o.again; $('face').hidden = !!o.noFace; $('face').classList.toggle('sad', !!o.sad); $('panel').hidden = false; siren(false); hud();
+  $('go').textContent = o.go; $('again').hidden = !o.again; $('menu').hidden = !o.menu; $('places').hidden = !o.pick; $('go').hidden = !!o.pick; $('card').classList.toggle('pick', !!o.pick); $('face').hidden = !!o.noFace; $('face').classList.toggle('sad', !!o.sad); $('panel').hidden = false; siren(false); hud();
 }
 function start() {
-  G = L.create(); mode = 'play'; floats = []; marks = []; alarmMix = 0; shake = 0; endT = 0; bt = 0; $('banner').classList.remove('on'); drop(); $('panel').hidden = true; hud(); hint('화면을 누른 채 끌어서 움직여요'); seen = { t0: 1 };
+  G = L.create(LV); mode = 'play'; floats = []; marks = []; alarmMix = 0; shake = 0; endT = 0; bt = 0; $('banner').classList.remove('on'); drop(); $('panel').hidden = true; hud(); hint('화면을 누른 채 끌어서 움직여요'); seen = { t0: 1 };
 }
-function pause() { mode = 'pause'; panel({ title: '잠깐 멈춤', go: '이어 하기', again: true, noFace: true, msg: '물건을 담을수록 느려지고\n발소리(초록 점선)가 커져요.' }); }
+function pause() { mode = 'pause'; panel({ title: '잠깐 멈춤', go: '이어 하기', again: true, menu: true, noFace: true, msg: '물건을 담을수록 느려지고\n발소리(초록 점선)가 커져요.' }); }
 function finish() {
   mode = 'end';
   if (G.mode === 'won') {
-    const s = L.stars(G), v = G.p.value, rec = v > save.best; if (rec) save.best = v; save.stars = save.stars.map((o, i) => o || +s[i]); store();
-    panel({ title: s[2] ? '싹쓸이 성공!' : '탈출 성공!', sum: won(v), stars: s, go: '한 번 더', msg: rec ? '새 기록이에요!' : `최고 기록 ${won(save.best)}` });
-  } else panel({ title: '잡혔어요', sad: true, go: '다시 하기', msg: `${G.why}.\n${G.p.value ? `${won(G.p.value)}어치를 다 잃었어요.` : '아직 훔친 게 없었어요.'}` });
+const s = L.stars(G), v = G.p.value, old = rec(LV.id), best = v > old.best; save.lv[LV.id] = { best: Math.max(v, old.best), stars: old.stars.map((o, i) => o || +s[i]) }; store();
+    panel({ title: s[2] ? '싹쓸이 성공!' : '탈출 성공!', sum: won(v), stars: s, go: '한 번 더', menu: true, msg: best ? '새 기록이에요!' : `최고 기록 ${won(old.best)}` });
+  } else panel({ title: '잡혔어요', sad: true, menu: true, go: '다시 하기', msg: `${G.why}.\n${G.p.value ? `${won(G.p.value)}어치를 다 잃었어요.` : '아직 훔친 게 없었어요.'}` });
 }
+const wakeAudio = () => { try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} };
 $('go').onclick = () => {
-  try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {}
-  $('go').blur(); if (mode === 'pause') { mode = 'play'; $('panel').hidden = true; hud(); if (G.alarm) siren(true); } else start();
+  wakeAudio(); $('go').blur(); if (mode === 'pause') { mode = 'play'; $('panel').hidden = true; hud(); if (G.alarm) siren(true); } else start();
 };
-$('again').onclick = start; $('pause').onclick = () => { if (mode === 'play') pause(); };
+$('again').onclick = start; $('menu').onclick = () => pick(); $('pause').onclick = () => { if (mode === 'play') pause(); };
 const sndText = () => { $('snd').textContent = save.sound ? '소리 켬' : '소리 끔'; };
 $('snd').onclick = () => { save.sound = !save.sound; store(); sndText(); }; sndText();
 
@@ -230,8 +272,8 @@ function tick(dt) {
     const i = input(); for (let r = dt; r > 1e-5; r -= 1 / 60) L.update(G, Math.min(r, 1 / 60), i);
     const p = G.p;
     if (p.moving) { if ((stepK += dt * L.speedOf(G)) > .85) { stepK = 0; tone(150 + Math.random() * 40, 0, .05, 'sine', .05 + p.kg * .004, 80); } }
-    if (seen.t0 && !seen.t1 && p.moving) { seen.t1 = G.clock; hint('반짝이는 보물에 다가가면 훔쳐요', 3.5); }
-    if (seen.t1 && !seen.t2 && G.clock - seen.t1 > 4) { seen.t2 = 1; hint('손을 떼면 숨어요. 불빛을 피해요', 3.5); }
+    if (seen.t0 && !seen.t1 && p.moving) { seen.t1 = G.clock; hint(LV.note, 4); }
+    if (seen.t1 && !seen.t2 && G.clock - seen.t1 > 4) { seen.t2 = 1; hint('손을 떼면 숨고, 살살 끌면 조용해요', 3.5); }
     if (!seen.heavy && p.kg > 5 && G.clock > 6) { seen.heavy = 1; hint('무거우면 던져요. 소리로 경비를 꾀어요', 3.5); }
   }
   for (const e of G.events.splice(0)) FX[e[0]]?.(e);
@@ -241,12 +283,30 @@ function tick(dt) {
 let last = 0;
 function frame(t) { const dt = Math.min(.05, Math.max(0, (t - last) / 1000)); last = t; tick(dt); draw(); requestAnimationFrame(frame); }
 const load = (n, f) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { img[n] = i; ok(); }; i.onerror = () => no(new Error(f)); i.src = 'img/' + f; });
+async function open(lv) {                               // 장소 그림 불러오기
+  if (!packs[lv.id]) {
+    const p = {}; await Promise.all([['night', 'webp'], ['lit', 'webp'], ['alarm', 'webp'], ['tops', 'png'], ['mask', 'png']].map(async ([n, e]) => { await load(lv.id + n, `${lv.id}/${n}.${e}`); p[n] = img[lv.id + n]; delete img[lv.id + n]; }));
+    for (const [n, b] of [['topsNight', 'night'], ['topsAlarm', 'alarm']]) { const t = layer(); t.c.width = p.tops.width; t.c.height = p.tops.height; t.x.drawImage(p.tops, 0, 0); t.x.globalCompositeOperation = 'source-in'; t.x.drawImage(p[b], 0, 0); p[n] = t.c; }
+    packs[lv.id] = p;
+  }
+  const need = lv.guards.map(q => ({ goose: 'goose', sleep: 'clerk' })[q.type]).filter(n => n && !img[n]);
+  await Promise.all(need.map(n => load(n, n + '.webp')));
+  LV = lv; bgs = packs[lv.id]; G = L.create(lv); alarmMix = 0;
+}
+function pick() {
+  mode = 'title'; panel({ title: '어디를 털까요?', pick: true });
+  $('places').innerHTML = LEVELS.map((l, i) => { const r = rec(l.id); return `<button data-i="${i}"><img src="img/${l.id}/thumb.webp" alt=""${l.id === 'bank' ? ' style="object-position:top"' : ''}><em>${l.level}</em>${l.name}<span class="s">${r.stars.map(STAR).join('')}</span><small>${r.best ? won(r.best) : '아직 안 털었어요'}</small></button>`; }).join('');
+}
+let busy = false;
+$('places').onclick = async e => {
+  const b = e.target.closest('button'); if (!b || busy) return; wakeAudio(); busy = true; b.style.opacity = .55;
+  try { await open(LEVELS[b.dataset.i]); start(); } catch { $('msg').textContent = '그림을 못 불러왔어요. 다시 눌러 주세요.'; b.style.opacity = 1; } busy = false;
+};
 async function boot() {
-  $('msg').textContent = '밤의 박물관에 몰래 들어가\n보물을 훔쳐 나오세요.' + (save.best ? `\n최고 기록 ${won(save.best)}` : ''); if (save.best) showStars(save.stars);
-  await Promise.all([['night', 'night.webp'], ['lit', 'lit.webp'], ['alarm', 'alarm.webp'], ['tops', 'tops.png'], ['mask', 'mask.png'], ['thief', 'thief.webp'], ['guard', 'guard.webp'], ['items', 'items.webp']].map(a => load(...a)));
-  for (const [n, b] of [['topsNight', 'night'], ['topsAlarm', 'alarm']]) { const t = layer(); t.c.width = img.tops.width; t.c.height = img.tops.height; t.x.drawImage(img.tops, 0, 0); t.x.globalCompositeOperation = 'source-in'; t.x.drawImage(img[b], 0, 0); img[n] = t.c; }
+  $('msg').textContent = '몰래 들어가 보물을 훔쳐 나오세요.';
+  await Promise.all([load('thief', 'thief.webp'), load('guard', 'guard.webp'), load('items', 'items.webp'), open(LEVELS[0])]);
   try { await Promise.race([document.fonts.load('20px Jua', '출구'), new Promise(r => setTimeout(r, 1500))]); } catch {}
-  resize(); new ResizeObserver(resize).observe($('app')); $('go').disabled = false; $('go').textContent = '잠입 시작'; requestAnimationFrame(frame);
-  if (AUTO) window.__t = { L, get G() { return G; }, get mode() { return mode; }, set: f => f(G), hud, tick, draw };
+  resize(); new ResizeObserver(resize).observe($('app')); $('go').disabled = false; pick(); $('title').textContent = '한 손 도둑'; $('msg').textContent = '어디를 털까요?'; requestAnimationFrame(frame);
+  if (AUTO) window.__t = { L, LEVELS, get G() { return G; }, get mode() { return mode; }, hud, tick, draw };
 }
 boot().catch(() => { $('go').textContent = '다시 불러오기'; $('go').disabled = false; $('go').onclick = () => location.reload(); $('msg').textContent = '그림을 못 불러왔어요. 인터넷을 확인해 주세요.'; });

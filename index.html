@@ -59,11 +59,20 @@ button:focus-visible{outline:3px solid #7fe3c0;outline-offset:2px}
 #sum{font-size:30px;color:#a8620a;margin:0 0 8px}
 #stars{display:flex;justify-content:center;gap:8px;margin:0 0 12px;padding:0;list-style:none;font-size:14px}
 #stars li{width:88px}#stars svg{width:44px;height:44px;display:block;margin:0 auto 2px}
+#places{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 2px}
+#places button{position:relative;padding:0 0 7px;border-radius:16px;background:#fff;border:3px solid var(--ink);overflow:hidden;font-size:16px;line-height:1.25;box-shadow:0 4px 0 #c9b38a}
+#places button:active{transform:translateY(3px);box-shadow:0 1px 0 #c9b38a}
+#places img{width:100%;height:92px;object-fit:cover;margin:0 0 5px;border-bottom:3px solid var(--ink)}
+#places em{position:absolute;left:6px;top:6px;font-style:normal;font-size:13px;padding:1px 8px;border-radius:9px;background:var(--gold);border:2px solid var(--ink)}
+#places .s{display:flex;justify-content:center;gap:1px;height:20px}#places .s svg{width:20px;height:20px}
+#places small{display:block;font-size:13px;color:#8a6a4a}
 #go{width:100%;min-height:58px;font-size:25px;border-radius:18px;background:var(--gold);box-shadow:0 5px 0 #b98122}
 #go:active{transform:translateY(4px);box-shadow:0 1px 0 #b98122}#go:disabled{opacity:.6}
 #row{display:flex;gap:10px;margin-top:16px}#row button{flex:1;min-height:44px;border-radius:14px;background:#ecdcbc;font-size:16px}
 [hidden]{display:none!important}
-@media (max-height:620px){#card img{width:96px;height:96px}#card h1{font-size:30px}}
+#card.pick>img{width:104px;height:104px;margin-top:-8px}#card.pick h1{font-size:32px}
+@media (max-height:700px){#card.pick>img{display:none}#places img{height:76px}}
+@media (max-height:620px){#card>img{width:96px;height:96px}#card h1{font-size:30px}}
 </style>
 </head>
 <body>
@@ -79,8 +88,9 @@ button:focus-visible{outline:3px solid #7fe3c0;outline-offset:2px}
     <div id="sum" hidden></div>
     <ul id="stars" hidden></ul>
     <p id="msg"></p>
+    <div id="places" hidden></div>
     <button id="go" disabled>불러오는 중</button>
-    <div id="row"><button id="again" hidden>처음부터</button><button id="snd">소리 켬</button></div>
+    <div id="row"><button id="again" hidden>처음부터</button><button id="menu" hidden>다른 장소</button><button id="snd">소리 켬</button></div>
   </div></div>
 </div>
 <script type="module" src="main.js"></script>
