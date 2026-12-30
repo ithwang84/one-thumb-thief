@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<script>
+// 같은 주소로 열어도 늘 최신판: GitHub Pages는 파일을 폰에 10분 저장해 두고 그대로 씀 → 열 때 이 페이지를 서버에 다시 물어봐서
+// 바뀌었으면 (저장된 것 ≠ 서버 것) 이 페이지가 쓰는 파일들까지 새로 받아 두고 한 번만 다시 엶. 시험(?auto)·파일로 열 때는 안 함.
+(function () {
+  if (!window.fetch || !window.sessionStorage || location.protocol === 'file:' || /[?&]auto\b/.test(location.search)) return;
+  var url = location.href.split('#')[0], key = 'fresh:' + location.pathname;
+  fetch(url, { cache: 'force-cache' }).then(function (r) { return r.text(); }).then(function (had) {
+    return fetch(url, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.text() : had; }).then(function (now) {
+      if (had === now) { sessionStorage.removeItem(key); return; }
+      if (sessionStorage.getItem(key)) return;          // 다시 열어도 다르면 한 번으로 끝 (계속 다시 열리지 않게)
+      sessionStorage.setItem(key, '1');
+      var go = function () {
+        var res = performance.getEntriesByType('resource').map(function (e) { return e.name; })
+          .filter(function (u) { return u.indexOf(location.origin) === 0 && /\.(m?js|json|css)(\?|$)/.test(u); });
+        Promise.all(res.map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}); })).then(function () { location.reload(); });
+      };
+      if (document.readyState === 'complete') go(); else addEventListener('load', go);
+    });
+  }).catch(function () {});
+})();
+</script>
+<title>한 손 도둑</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#1a1426">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<style>
+:root{--ink:#3a2420;--paper:#fff3dc;--gold:#ffd36b;--night:#1a1426}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--night);overscroll-behavior:none}
+body{font-family:Jua,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:var(--paper);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#app{position:fixed;inset:0;max-width:600px;margin:auto;touch-action:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;border:0;cursor:pointer;color:var(--ink);touch-action:manipulation}
+button:focus-visible{outline:3px solid #7fe3c0;outline-offset:2px}
+#hud{position:absolute;left:14px;right:14px;top:calc(10px + env(safe-area-inset-top));display:flex;align-items:center;gap:12px;pointer-events:none}
+#money{font-size:26px;color:var(--gold);white-space:nowrap}
+#bag{flex:1;font-size:15px;line-height:1.2}
+#bar{height:11px;border-radius:6px;background:#0009;overflow:hidden;margin-top:3px}
+#fill{height:100%;width:0;border-radius:6px;background:#7fe3c0;transition:width .25s}
+#pause{pointer-events:auto;width:44px;height:44px;border-radius:13px;background:var(--paper);display:grid;place-items:center}
+#pause i{width:14px;height:16px;border:solid var(--ink);border-width:0 5px}
+#banner{position:absolute;left:0;right:0;top:calc(66px + env(safe-area-inset-top));text-align:center;font-size:29px;-webkit-text-stroke:7px #b3261e;paint-order:stroke fill;pointer-events:none;opacity:0;transform:scale(.7);transition:.2s}
+#banner.on{opacity:1;transform:none}
+#hint{position:absolute;left:0;right:0;bottom:calc(46px + env(safe-area-inset-bottom));text-align:center;font-size:20px;color:#fff3dccc;pointer-events:none;transition:opacity .3s}
+#hint.side{left:14px;right:108px}
+#throw{position:absolute;right:18px;bottom:calc(26px + env(safe-area-inset-bottom));width:78px;height:78px;border-radius:50%;background:var(--gold);font-size:18px;box-shadow:0 5px 0 #b98122}
+#throw:active{transform:translateY(4px);box-shadow:0 1px 0 #b98122}
+#panel{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:#140d1ec9;overflow:auto}
+#card{width:min(340px,100%);background:var(--paper);color:var(--ink);border:5px solid var(--ink);border-radius:28px;padding:20px 20px 22px;text-align:center;position:relative}
+#card img{width:150px;height:150px;object-fit:contain;margin:-6px auto 0;display:block}
+#face.sad{transform:rotate(-14deg);filter:saturate(.45)}
+#card h1{margin:2px 0 6px;font-size:38px;font-weight:400;line-height:1.1}
+#msg{margin:0 0 12px;font-size:17px;line-height:1.5;white-space:pre-line}
+#sum{font-size:30px;color:#a8620a;margin:0 0 8px}
+#stars{display:flex;justify-content:center;gap:8px;margin:0 0 12px;padding:0;list-style:none;font-size:14px}
+#stars li{width:88px}#stars svg{width:44px;height:44px;display:block;margin:0 auto 2px}
+#go{width:100%;min-height:58px;font-size:25px;border-radius:18px;background:var(--gold);box-shadow:0 5px 0 #b98122}
+#go:active{transform:translateY(4px);box-shadow:0 1px 0 #b98122}#go:disabled{opacity:.6}
+#row{display:flex;gap:10px;margin-top:16px}#row button{flex:1;min-height:44px;border-radius:14px;background:#ecdcbc;font-size:16px}
+[hidden]{display:none!important}
+@media (max-height:620px){#card img{width:96px;height:96px}#card h1{font-size:30px}}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="c" aria-label="밤의 박물관 화면"></canvas>
+  <div id="hud"><div id="money">0원</div><div id="bag"><span id="bagText">가방 비었음</span><div id="bar"><div id="fill"></div></div></div><button id="pause" aria-label="잠깐 멈추기"><i></i></button></div>
+  <div id="banner" role="status"></div>
+  <div id="hint"></div>
+  <button id="throw" hidden>던지기</button>
+  <div id="panel"><div id="card">
+    <img id="face" src="img/face.webp" alt="">
+    <h1 id="title">한 손 도둑</h1>
+    <div id="sum" hidden></div>
+    <ul id="stars" hidden></ul>
+    <p id="msg"></p>
+    <button id="go" disabled>불러오는 중</button>
+    <div id="row"><button id="again" hidden>처음부터</button><button id="snd">소리 켬</button></div>
+  </div></div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
