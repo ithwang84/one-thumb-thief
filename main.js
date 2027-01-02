@@ -2,6 +2,7 @@
 import * as L from './logic.js';
 import M from './meta.js';
 import { LEVELS } from './levels.js';
+import { STAGES } from './stages.js';
 import { GEAR, BONE, SKINS } from './shop.js';
 const $ = id => document.getElementById(id), SN = Math.sin(54 * Math.PI / 180), CS = Math.cos(54 * Math.PI / 180), PI = Math.PI;
 const canvas = $('c'), g = canvas.getContext('2d'), AUTO = /[?&]auto\b/.test(location.search);
@@ -13,6 +14,7 @@ let LV = LEVELS[0], G = L.create(LV), mode = 'title', shown = null, inShop = fal
 let save = { sound: true, lv: {}, gear: {}, bones: 0, skins: [''], skin: '' };
 try { const o = JSON.parse(localStorage.getItem('thief-v1') || '{}'); save = { ...save, ...o }; if (o.best) { save.lv = { museum: { best: o.best, stars: o.stars }, ...save.lv }; delete save.best; delete save.stars; } } catch {}
 save.money ??= Object.values(save.lv).reduce((s, l) => s + (l.best || 0), 0);   // 가게가 생기기 전에 훔친 최고 기록만큼은 지갑에
+const sid = lv => lv.sid || lv.id;                     // 기록 이름: 단계는 s1, s2 …
 const rec = id => save.lv[id] || { best: 0, stars: [0, 0, 0] };
 const store = () => { try { localStorage.setItem('thief-v1', JSON.stringify(save)); } catch {} };
 const won = n => n.toLocaleString('ko-KR') + '원';
@@ -20,14 +22,21 @@ const won = n => n.toLocaleString('ko-KR') + '원';
 // ───────── 화면 크기 ─────────
 function resize() {
   const w = $('app').clientWidth, h = $('app').clientHeight, dpr = Math.min(2.5, devicePixelRatio || 1);
-  const top = $('hud').offsetTop + $('hud').offsetHeight + 4, s = Math.min(w / 8.3, (h - top - 128) / (M.Y1 - M.Y0));
+  const top = $('hud').offsetTop + $('hud').offsetHeight + 4, s = Math.min(w / 8.3, (h - top - 128) / (16 * SN - M.Y0));   // 넓은 장소도 같은 크기로 보이고 화면이 따라감
   const k = s * dpr;
-  view = { w, h, dpr, s, k, ox: (w / 2 - 4.5 * s) * dpr, oy: (top - M.Y0 * s) * dpr };
+  view = { w, h, dpr, s, k, top, ox: 0, oy: 0 };
   canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-  for (const l of [B, LT, TMP]) { l.c.width = Math.ceil(9 * k); l.c.height = Math.ceil((M.Y1 - M.Y0) * k); }
+  for (const l of [B, LT, TMP]) { l.c.width = Math.ceil(L.W * k); l.c.height = Math.ceil((L.H * SN - M.Y0) * k); }
+  look(1);
+}
+function look(f) {                                     // 도둑을 따라가는 화면 (지도가 화면보다 클 때만)
+  const { w, h, s, top, dpr } = view, p = G.p, mw = L.W * s, mh = (L.H * SN - M.Y0) * s, low = h - 128, c = (v, a, b) => Math.max(a, Math.min(v, b));
+  const ox = L.W <= 9 ? (w - mw) / 2 : c(w / 2 - p.x * s, w - mw + s * .35, -s * .35), oy = (mh <= low - top + 2 ? top : c((top + low) / 2 - (p.z * SN - M.Y0) * s, low - mh, top)) - M.Y0 * s;
+  view.ox += (ox * dpr - view.ox) * f; view.oy += (oy * dpr - view.oy) * f;
 }
 const X = x => view.ox + x * view.k, Y = (z, y = 0) => view.oy + (z * SN - y * CS) * view.k;
 const bx = x => x * view.k, by = (z, y = 0) => (z * SN - y * CS - M.Y0) * view.k;
+const OX = () => Math.round(view.ox), OY = () => Math.round(view.oy + M.Y0 * view.k);
 
 // ───────── 불빛 ─────────
 function conePath(c, e) {
@@ -66,6 +75,7 @@ function drawLaser(l) {
 }
 function drawBack() {
   const { x } = B, w = B.c.width, h = B.c.height, k = view.k, R = L.T.sight * k;
+  for (const c of [x, LT.x]) { c.save(); c.beginPath(); c.rect(-OX() - 2, -OY() - 2, canvas.width + 4, canvas.height + 4); c.clip(); }   // 보이는 곳만 그리기
   x.globalAlpha = 1; x.drawImage(bgs.night, 0, 0, w, h);
   const am = alarmMix * (.72 + .28 * Math.sin(time * 5));
   if (am > .01) { x.globalAlpha = am; x.drawImage(bgs.alarm, 0, 0, w, h); x.globalAlpha = 1; }
@@ -90,6 +100,7 @@ function drawBack() {
   }
   x.drawImage(bgs.topsNight, 0, 0, w, h);
   if (am > .01) { x.globalAlpha = am; x.drawImage(bgs.topsAlarm, 0, 0, w, h); x.globalAlpha = 1; }
+  x.restore(); LT.x.restore();
 }
 
 // ───────── 캐릭터·물건 ─────────
@@ -113,10 +124,10 @@ function star(x, y, r, c) {
 }
 const SP = [[.3, -.32, .2], [-.33, .06, .13]], SPB = [[.52, -.42, .33], [-.55, -.2, .22], [.6, .22, .16], [-.32, -.62, .15]];
 function sparkle(it) {
-  const tall = it.id === 'knight' || it.id === 'coffin' ? .75 : .28, x = X(it.x), y = Y(it.z, it.y + tall), k = view.k;
-  const q = g.createRadialGradient(x, y, 0, x, y, (it.big ? .95 : .5) * k); q.addColorStop(0, 'rgba(255,226,122,.42)'); q.addColorStop(1, 'rgba(255,226,122,0)');
-  g.fillStyle = q; g.beginPath(); g.arc(x, y, (it.big ? .95 : .5) * k, 0, 7); g.fill();
-  (it.big ? SPB : SP).forEach(([a, b, r], n) => star(x + a * k, y + b * k, r * k * (.55 + .45 * Math.sin(time * 2.4 + it.i * 1.7 + n * 2.1)), n % 2 ? '#ffd84f' : '#fff6c9'));
+  const big = it.big || it.shine, tall = it.id === 'knight' || it.id === 'coffin' ? .75 : .28, x = X(it.x), y = Y(it.z, it.y + tall), k = view.k;
+  const q = g.createRadialGradient(x, y, 0, x, y, (big ? .95 : .5) * k); q.addColorStop(0, 'rgba(255,226,122,.42)'); q.addColorStop(1, 'rgba(255,226,122,0)');
+  g.fillStyle = q; g.beginPath(); g.arc(x, y, (big ? .95 : .5) * k, 0, 7); g.fill();
+  (big ? SPB : SP).forEach(([a, b, r], n) => star(x + a * k, y + b * k, r * k * (.55 + .45 * Math.sin(time * 2.4 + it.i * 1.7 + n * 2.1)), n % 2 ? '#ffd84f' : '#fff6c9'));
 }
 function label(t, x, y, size, c, line = '#3a2420') {
   g.font = `${size}px Jua, sans-serif`; g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = size * .24; g.strokeStyle = line; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y);
@@ -128,9 +139,10 @@ function draw() {
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
   g.fillStyle = G.alarm ? '#22101a' : '#1a1426'; g.fillRect(0, 0, canvas.width, canvas.height);
   if (shake > 0) g.translate(Math.sin(time * 70) * shake * 9 * dpr, Math.cos(time * 57) * shake * 6 * dpr);
-  g.drawImage(B.c, Math.round(view.ox), Math.round(view.oy + M.Y0 * k));
-  label('출구', X(4.5), Y(15.5) + .13 * k, .36 * k, p.value ? '#fff' : '#d6f5ea', '#12463a');
-  if (p.value && mode === 'play') { const b = Math.sin(time * 5) * .1; label('▼', X(4.5), Y(14.75 + b), .4 * k, '#7ff0c8', '#12463a'); }
+  g.drawImage(B.c, OX(), OY());
+  const ex = L.EXIT.x, goal = mode === 'play' ? L.goalOf(G) : null, ready = LV.mission ? G.done : p.value;
+  label('출구', X(ex), Y(L.H - .5) + .13 * k, .36 * k, ready ? '#fff' : '#d6f5ea', '#12463a');
+  if (ready && mode === 'play') { const b = Math.sin(time * 5) * .1; label('▼', X(ex), Y(L.H - 1.25 + b), .4 * k, '#7ff0c8', '#12463a'); }
   // 발소리
   const n = L.noiseOf(G);
   if (n && mode === 'play') { g.save(); g.strokeStyle = 'rgba(127,240,200,.8)'; g.lineWidth = 2 * dpr; g.setLineDash([6 * dpr, 6 * dpr]); g.beginPath(); g.ellipse(X(p.x), Y(p.z), n * k, n * k * SN, 0, 0, 7); g.stroke(); g.restore(); }
@@ -146,6 +158,8 @@ function draw() {
   if (G.bone && G.bone.t >= 1) list.push({ k: G.bone.z + .05, f: () => item({ id: 'bone' }, G.bone.x, G.bone.z, 0) });
   for (const l of G.lasers) list.push({ k: l.z, f: () => drawLaser(l) });
   for (const it of G.loot) if (!it.taken) list.push({ k: it.floor ? it.z + .05 : it.k || it.z + .05, f: () => item(it, it.x, it.z, it.y) });
+  if (LV.door) list.push({ k: LV.door.z + (G.open ? .62 : 1), f: () => item({ id: G.open ? 'dooropen' : 'door' }, LV.door.x + .5, LV.door.z + .9, 0) });
+  if (G.key && !G.key.taken) list.push({ k: G.key.z + .4, f: () => item({ id: 'key' }, G.key.x, G.key.z, G.key.y) });
   const act = [p, ...G.guards].map(o => ({ x0: bx(o.x) - k, x1: bx(o.x) + k, y0: by(o.z) - 1.55 * k, y1: by(o.z) + .45 * k, z: o.z })), r = k / M.PX;
   for (const o of M.occ[LV.id]) {
     const x = o.x * r, y = o.y * r, w = o.w * r, h = o.h * r;
@@ -155,11 +169,13 @@ function draw() {
       t.save(); t.beginPath(); t.rect(x0, y0, w0, h0); t.clip(); t.clearRect(x0, y0, w0, h0); t.drawImage(bgs.mask, 0, o.sy, o.w, o.h, x, y, w, h);
       t.globalCompositeOperation = 'source-in'; t.drawImage(B.c, 0, 0); t.restore();
       const cx = Math.max(0, x0), cy = Math.max(0, y0), cw = Math.min(TMP.c.width - cx, w0), ch = Math.min(TMP.c.height - cy, h0);
-      g.drawImage(TMP.c, cx, cy, cw, ch, Math.round(view.ox) + cx, Math.round(view.oy + M.Y0 * k) + cy, cw, ch);
+      g.drawImage(TMP.c, cx, cy, cw, ch, OX() + cx, OY() + cy, cw, ch);
     } });
   }
   list.sort((a, b) => a.k - b.k).forEach(o => o.f());
   for (const it of G.loot) if (!it.taken) sparkle(it);
+  if (G.key && !G.key.taken) sparkle({ id: 'key', i: 3, x: G.key.x, z: G.key.z, y: G.key.y, big: true });
+  if (goal && !goal.exit && seen.t1) label('▼', X(goal.x), Y(goal.z, goal.y + 1.15 + Math.sin(time * 5) * .1), .46 * k, '#7ff0c8', '#12463a');
   if (G.fly) { const f = G.fly, t = f.t; item(G.loot[f.i], f.x0 + (f.x1 - f.x0) * t, f.z0 + (f.z1 - f.z0) * t, .5 + Math.sin(t * PI) * 1.1 - .5 * t, t * 7); }
   if (G.bone && G.bone.t < 1) { const f = G.bone, t = f.t; item({ id: 'bone' }, f.x0 + (f.x - f.x0) * t, f.z0 + (f.z - f.z0) * t, .5 + Math.sin(t * PI) * 1.1 - .5 * t, t * 9); }
   G.cams.forEach(drawCam);
@@ -176,10 +192,26 @@ function draw() {
   }
   for (const m of marks) { g.globalAlpha = 1 - m.t; g.strokeStyle = m.c; g.lineWidth = 4 * dpr; g.beginPath(); g.ellipse(X(m.x), Y(m.z), m.r * m.t * k, m.r * m.t * k * SN, 0, 0, 7); g.stroke(); g.globalAlpha = 1; }
   for (const f of floats) { g.globalAlpha = Math.min(1, 2.4 - f.t * 2); label(f.s, Math.max(1.3 * k, Math.min(canvas.width - 1.3 * k, X(f.x))), Y(f.z, 1.5 + f.t * .8), .42 * k, f.c); g.globalAlpha = 1; }
+  if (mode === 'play') edges(goal);
   if (stick.id !== null && mode === 'play') {
     g.fillStyle = 'rgba(255,243,220,.14)'; g.strokeStyle = 'rgba(255,243,220,.4)'; g.lineWidth = 3 * dpr; g.beginPath(); g.arc(stick.ox * dpr, stick.oy * dpr, 50 * dpr, 0, 7); g.fill(); g.stroke();
     g.fillStyle = 'rgba(255,243,220,.85)'; g.beginPath(); g.arc(stick.x * dpr, stick.y * dpr, 22 * dpr, 0, 7); g.fill();
   }
+}
+
+// 화면 밖: 다가오는 경비(발자국)와 할 일(초록 화살표)
+function edges(goal) {
+  const { k, dpr, top } = view, x0 = 30 * dpr, x1 = canvas.width - x0, y0 = top * dpr + x0, y1 = canvas.height - 128 * dpr - 20 * dpr;
+  const out = (x, z, f) => { const px = X(x), py = Y(z, .5), m = .35 * k; if (px > m && px < canvas.width - m && py > top * dpr && py < canvas.height - 128 * dpr + m) return; f(Math.max(x0, Math.min(x1, px)), Math.max(y0, Math.min(y1, py)), Math.atan2(py - Math.max(y0, Math.min(y1, py)), px - Math.max(x0, Math.min(x1, px)))); };
+  const disc = (x, y, r, c, a) => { g.fillStyle = c; g.strokeStyle = '#2b1a1f'; g.lineWidth = 2.5 * dpr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x + Math.cos(a) * r * 1.5, y + Math.sin(a) * r * 1.5); g.lineTo(x + Math.cos(a + .5) * r * 1.02, y + Math.sin(a + .5) * r * 1.02); g.lineTo(x + Math.cos(a - .5) * r * 1.02, y + Math.sin(a - .5) * r * 1.02); g.closePath(); g.fill(); };
+  for (const e of G.guards) {
+    const d = L.dist(e, G.p); if (d > 7.5 || e.asleep || e.state === 'eat') continue;
+    out(e.x, e.z, (x, y, a) => {
+      const hot = e.state === 'chase', r = (d < 5 ? 17 : 14) * dpr * (hot ? 1.1 + .1 * Math.sin(time * 14) : 1); disc(x, y, r, hot ? '#ff5b45' : e.type === 'goose' ? '#fff3dc' : '#ffd36b', a);
+      g.fillStyle = '#3a2420'; g.beginPath(); g.ellipse(x, y + r * .28, r * .36, r * .3, 0, 0, 7); g.fill(); for (const q of [-.42, 0, .42]) { g.beginPath(); g.arc(x + q * r, y - r * (q ? .2 : .36), r * .17, 0, 7); g.fill(); }
+    });
+  }
+  if (goal) out(goal.x, goal.z, (x, y, a) => { const r = 15 * dpr * (1 + .08 * Math.sin(time * 5)); disc(x, y, r, '#7ff0c8', a); star(x, y, r * .62, '#fff'); });
 }
 
 // ───────── 조작 ─────────
@@ -230,6 +262,10 @@ function siren(on) {
 const buzz = p => { try { navigator.vibrate?.(p); } catch {} };
 const FX = {
   pick([, x, z, it]) { tone(780); tone(1170, .08); if (it.big) { tone(1560, .16, .3); buzz(60); } else buzz(15); floats.push({ s: `${it.name} +${it.value.toLocaleString()}`, x, z, t: 0, c: '#ffd36b' }); hud(); },
+  key([, x, z]) { [880, 1170, 1560].forEach((f, i) => tone(f, i * .07, .16)); floats.push({ s: '열쇠를 찾았어요', x, z, t: 0, c: '#7ff0c8' }); buzz(30); hud(); },
+  open([, x, z]) { tone(220, 0, .1, 'square', .06); tone(520, .12, .25, 'triangle', .12, 780); floats.push({ s: '철컥! 문이 열렸어요', x, z, t: 0, c: '#7ff0c8' }); buzz(40); hud(); },
+  locked([, x, z]) { tone(200, 0, .08, 'square', .06); tone(170, .1, .1, 'square', .06); floats.push({ s: '잠겼어요. 열쇠가 필요해요', x, z, t: 0, c: '#ffd36b' }); },
+  done() { [660, 880, 1320].forEach((f, i) => tone(f, .1 + i * .09, .18)); if (!G.alarm) banner('출구로 나가요!', 1.8); hud(); },
   alarm() { siren(true); banner('경보! 출구로 뛰어!', 2.4); shake = .6; },
   huh() { tone(420, 0, .12); tone(560, .1, .14); },
   chase([, x, z]) { tone(300, 0, .12, 'square', .06); tone(300, .14, .12, 'square', .06); tone(450, .28, .2, 'square', .06); marks.push({ x, z, r: 1.6, t: 0, c: '#ff5b45' }); buzz([40, 40, 40]); if (!seen.chase) { seen.chase = 1; hint('들켰어요! 불빛 밖으로 도망쳐요', 3); } },
@@ -252,33 +288,36 @@ let bt = 0, ht = 0, stepK = 0;
 const banner = (s, t) => { $('banner').textContent = s; $('banner').classList.add('on'); bt = t; };
 const hint = (s, t = 1e9) => { $('hint').textContent = s; ht = t; };
 function hud() {
+  const q = mode === 'play' || mode === 'pause' ? L.goalOf(G) : null; $('mission').hidden = !LV.mission; $('banner').classList.toggle('low', !!LV.mission); if (q) { $('mission').textContent = q.text; $('mission').classList.toggle('ok', !!q.exit); }
   const p = G.p; $('money').textContent = won(p.value); $('bagText').textContent = p.kg ? `가방 ${p.kg}kg` : '가방 비었음';
   $('fill').style.width = p.kg / LV.loot.reduce((s, l) => s + l.kg, 0) * 100 + '%'; $('fill').style.background = p.kg > 11 ? '#ff6f5c' : p.kg > 5 ? '#ffd36b' : '#7fe3c0';
   $('throw').hidden = !p.bag.length || mode !== 'play'; $('hint').classList.toggle('side', !$('throw').hidden);
   $('bone').hidden = !G.bones || mode !== 'play'; $('hint').classList.toggle('bone', !$('bone').hidden);
 }
 const STAR = on => `<svg viewBox="-12 -12 24 24"><path d="M0-10 2.9-3.7 9.8-3 4.6 1.6 6.1 8.4 0 4.9-6.1 8.4-4.6 1.6-9.8-3-2.9-3.7Z" fill="${on ? '#ffc93c' : '#d9c7a4'}" stroke="#3a2420" stroke-width="2" stroke-linejoin="round"/></svg>`;
-const showStars = s => { $('stars').hidden = false; $('stars').innerHTML = ['탈출', '안 들키기', '싹쓸이'].map((n, i) => `<li>${STAR(s[i])}${n}</li>`).join(''); };
+const showStars = s => { const NAMES = [LV.mission ? '미션' : '탈출', '안 들키기', '싹쓸이']; $('stars').hidden = false; $('stars').innerHTML = NAMES.map((n, i) => `<li>${STAR(s[i])}${n}</li>`).join(''); };
 const face = () => { $('face').src = `img/face${save.skin && '-' + save.skin}.webp`; };
 function panel(o) {
-  shown = o; inShop = false; face(); $('goods').hidden = true; $('card').classList.remove('shop'); $('purse').hidden = !!o.noFace; $('shopBtn').hidden = false; $('cash').textContent = won(save.money); $('row').hidden = false;
+  shown = o; inShop = false; face(); if (o.img) $('face').src = o.img; $('goods').hidden = true; $('card').classList.remove('shop'); $('purse').hidden = !!o.noFace; $('shopBtn').hidden = false; $('cash').textContent = won(save.money); $('row').hidden = false;
   $('title').textContent = o.title; $('msg').textContent = o.msg || ''; $('sum').hidden = !o.sum; $('sum').textContent = o.sum || ''; $('stars').hidden = true; if (o.stars) showStars(o.stars);
-  $('go').textContent = o.go; $('again').hidden = !o.again; $('menu').hidden = !o.menu; $('places').hidden = !o.pick; $('go').hidden = !!o.pick; $('card').classList.toggle('pick', !!o.pick); $('face').hidden = !!o.noFace; $('face').classList.toggle('sad', !!o.sad); $('panel').hidden = false; siren(false); hud();
+  $('go').textContent = o.go; $('again').hidden = !o.again; $('menu').hidden = !o.menu; $('places').hidden = $('steps').hidden = $('freeText').hidden = !o.pick; $('go').hidden = !!o.pick; $('card').classList.toggle('pick', !!o.pick); $('face').hidden = !!o.noFace; $('face').classList.toggle('sad', !!o.sad); $('panel').hidden = false; siren(false); hud();
 }
 function start() {
-  G = L.create(LV, save.gear, save.bones); mode = 'play'; floats = []; marks = []; alarmMix = 0; shake = 0; endT = 0; bt = 0; $('banner').classList.remove('on'); drop(); $('panel').hidden = true; hud(); hint('화면을 누른 채 끌어서 움직여요'); seen = { t0: 1 };
+  G = L.create(LV, save.gear, save.bones); mode = 'play'; look(1); floats = []; marks = []; alarmMix = 0; shake = 0; endT = 0; bt = 0; $('banner').classList.remove('on'); drop(); $('panel').hidden = true; hud(); hint('화면을 누른 채 끌어서 움직여요'); seen = { t0: 1 };
 }
 function pause() { mode = 'pause'; panel({ title: '잠깐 멈춤', go: '이어 하기', again: true, menu: true, noFace: true, msg: '물건을 담을수록 느려지고\n발소리(초록 점선)가 커져요.' }); }
 function finish() {
   mode = 'end';
   if (G.mode === 'won') {
-    const s = L.stars(G), v = G.p.value, old = rec(LV.id), best = v > old.best; save.lv[LV.id] = { best: Math.max(v, old.best), stars: old.stars.map((o, i) => o || +s[i]) }; save.money += v; store();
-    panel({ title: s[2] ? '싹쓸이 성공!' : '탈출 성공!', sum: won(v), stars: s, go: '한 번 더', menu: true, msg: best ? '새 기록이에요! 지갑에 넣었어요.' : `지갑에 넣었어요. 최고 기록 ${won(old.best)}` });
+    const s = L.stars(G), v = G.p.value, old = rec(sid(LV)), best = v > old.best; save.lv[sid(LV)] = { best: Math.max(v, old.best), stars: old.stars.map((o, i) => o || +s[i]) }; save.money += v; store();
+    const n = STAGES.indexOf(LV), next = n >= 0 && STAGES[n + 1];
+    if (n >= 0) panel({ title: `${n + 1}단계 성공!`, sum: won(v), stars: s, next, go: next ? '다음 단계' : '한 번 더', again: !!next, menu: true, msg: next ? '훔친 돈은 지갑에 넣었어요.' : '맛보기 3단계를 모두 깼어요!' });
+    else panel({ title: s[2] ? '싹쓸이 성공!' : '탈출 성공!', sum: won(v), stars: s, go: '한 번 더', menu: true, msg: best ? '새 기록이에요! 지갑에 넣었어요.' : `지갑에 넣었어요. 최고 기록 ${won(old.best)}` });
   } else panel({ title: '잡혔어요', sad: true, menu: true, go: '다시 하기', msg: `${G.why}.\n${G.p.value ? `${won(G.p.value)}어치를 다 잃었어요.` : '아직 훔친 게 없었어요.'}` });
 }
 const wakeAudio = () => { try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} };
 $('go').onclick = () => {
-  wakeAudio(); $('go').blur(); if (inShop) return shown.pick ? pick() : panel(shown); if (mode === 'pause') { mode = 'play'; $('panel').hidden = true; hud(); if (G.alarm) siren(true); } else start();
+  wakeAudio(); $('go').blur(); if (inShop) return shown.pick ? pick() : panel(shown); if (shown.next) return brief(shown.next); if (mode === 'pause') { mode = 'play'; $('panel').hidden = true; hud(); if (G.alarm) siren(true); } else start();
 };
 $('again').onclick = start; $('menu').onclick = () => pick(); $('pause').onclick = () => { if (mode === 'play') pause(); };
 
@@ -318,12 +357,13 @@ function tick(dt) {
   floats = floats.filter(f => (f.t += dt) < 1.2); marks = marks.filter(m => (m.t += dt * 1.6) < 1);
   if (bt > 0 && (bt -= dt) <= 0) $('banner').classList.remove('on');
   if (ht > 0 && (ht -= dt) <= 0) $('hint').textContent = '';
+  if (view) look(Math.min(1, dt * 7));
   if (mode !== 'play') return;
   if (G.mode === 'play') {
     const i = input(); for (let r = dt; r > 1e-5; r -= 1 / 60) L.update(G, Math.min(r, 1 / 60), i);
     const p = G.p;
     if (p.moving) { if ((stepK += dt * L.speedOf(G)) > .85) { stepK = 0; tone(150 + Math.random() * 40, 0, .05, 'sine', .05 + p.kg * .004, 80); } }
-    if (seen.t0 && !seen.t1 && p.moving) { seen.t1 = G.clock; hint(LV.note, 4); }
+    if (seen.t0 && !seen.t1 && p.moving) { seen.t1 = G.clock; hint(LV.mission ? L.goalOf(G).text : LV.note, 4); }
     if (seen.t1 && !seen.t2 && G.clock - seen.t1 > 4) { seen.t2 = 1; hint('손을 떼면 숨고, 살살 끌면 조용해요', 3.5); }
     if (seen.t2 === 1 && !seen.bone && G.bones && G.clock - seen.t1 > 8) { seen.bone = 1; hint('뼈다귀를 던지면 강아지가 먹으러 가요', 3.5); }
     if (!seen.heavy && p.kg > 5 && G.clock > 6) { seen.heavy = 1; hint('무거우면 던져요. 소리로 경비를 꾀어요', 3.5); }
@@ -343,13 +383,22 @@ async function open(lv) {                               // 장소 그림 불러�
   }
   const need = lv.guards.map(q => ({ goose: 'goose', sleep: 'clerk' })[q.type]).filter(n => n && !img[n]);
   await Promise.all(need.map(n => load(n, n + '.webp')));
-  LV = lv; bgs = packs[lv.id]; G = L.create(lv); alarmMix = 0;
+  LV = lv; bgs = packs[lv.id]; G = L.create(lv); alarmMix = 0; if (view) { hud(); resize(); }
 }
 function pick() {
   mode = 'title'; panel({ title: '어디를 털까요?', pick: true });
+  $('steps').innerHTML = STAGES.map((l, i) => { const r = rec(l.sid), on = !i || rec(STAGES[i - 1].sid).stars[0]; return `<button data-i="${i}"${on ? '' : ' disabled'}><b>${on ? i + 1 : '잠김'}</b>${l.name}<span class="s">${r.stars.map(STAR).join('')}</span></button>`; }).join('');
   $('places').innerHTML = LEVELS.map((l, i) => { const r = rec(l.id); return `<button data-i="${i}"><img src="img/${l.id}/thumb.webp" alt=""${l.id === 'bank' ? ' style="object-position:top"' : ''}><em>${l.level}</em>${l.name}<span class="s">${r.stars.map(STAR).join('')}</span><small>${r.best ? won(r.best) : '아직 안 털었어요'}</small></button>`; }).join('');
 }
 let busy = false;
+function picture(id) {                                  // 미션 카드에 넣을 물건 그림
+  const q = M.items, i = q.ids.indexOf(id), c = document.createElement('canvas'); c.width = c.height = 240; const w = q.w * (id === 'crown' ? .66 : .52); c.getContext('2d').drawImage(img.items, i % q.cols * q.w + (q.w - w) / 2, Math.floor(i / q.cols) * q.h + q.ay - w * .84, w, w, 0, 0, 240, 240); return c.toDataURL();
+}
+async function brief(lv) {
+  if (busy) return; busy = true;
+  try { await open(lv); mode = 'title'; panel({ title: `${STAGES.indexOf(lv) + 1}단계`, sum: lv.title, img: picture(lv.mission.item), msg: lv.tip, go: '시작', menu: true }); $('purse').hidden = true; } catch { $('msg').textContent = '그림을 못 불러왔어요. 다시 눌러 주세요.'; } busy = false;
+}
+$('steps').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) { wakeAudio(); brief(STAGES[b.dataset.i]); } };
 $('places').onclick = async e => {
   const b = e.target.closest('button'); if (!b || busy) return; wakeAudio(); busy = true; b.style.opacity = .55;
   try { await open(LEVELS[b.dataset.i]); start(); } catch { $('msg').textContent = '그림을 못 불러왔어요. 다시 눌러 주세요.'; b.style.opacity = 1; } busy = false;
@@ -359,6 +408,6 @@ async function boot() {
   await Promise.all([load('thief', 'thief.webp'), load('guard', 'guard.webp'), load('items', 'items.webp'), wear(save.skin).catch(() => { save.skin = ''; }), open(LEVELS[0])]);
   try { await Promise.race([document.fonts.load('20px Jua', '출구'), new Promise(r => setTimeout(r, 1500))]); } catch {}
   resize(); new ResizeObserver(resize).observe($('app')); $('go').disabled = false; pick(); $('title').textContent = '한 손 도둑'; $('msg').textContent = '어디를 털까요?'; requestAnimationFrame(frame);
-  if (AUTO) window.__t = { L, LEVELS, get G() { return G; }, get mode() { return mode; }, hud, tick, draw, get save() { return save; } };
+  if (AUTO) window.__t = { L, LEVELS, STAGES, get view() { return view; }, get G() { return G; }, get mode() { return mode; }, hud, tick, draw, get save() { return save; } };
 }
 boot().catch(() => { $('go').textContent = '다시 불러오기'; $('go').disabled = false; $('go').onclick = () => location.reload(); $('msg').textContent = '그림을 못 불러왔어요. 인터넷을 확인해 주세요.'; });

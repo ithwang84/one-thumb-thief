@@ -15,17 +15,20 @@ export const TUNE = {
 };
   // 장소마다 바뀌는 값
 export let LV, T = TUNE, EXIT = { x: 4.5, z: 15.45 };
-let MAP, NOPATH;
-export const W = 9, H = 16, R = 0.27;
+let MAP, NOPATH, OPEN = true;                       // OPEN: 잠긴 문(D)이 열렸나
+export let W = 9, H = 16;
+export const R = 0.27;
 export function use(lv, gear = {}) {
   LV = lv; MAP = lv.map; NOPATH = new Set(lv.nopath); T = { ...TUNE, ...lv.tune };
+  W = MAP[0].length; H = MAP.length; EXIT = { x: MAP[H - 1].indexOf('E') + .5, z: H - .55 }; OPEN = !lv.key;
   const quiet = 1 - T.shoes * (gear.shoes || 0);
   T.noise *= quiet; T.noisePerKg *= quiet; T.speedPerKg *= 1 - T.bagUp * (gear.bag || 0); T.sightHidden *= 1 - T.cape * (gear.cape || 0);
   return lv;
 }
-export const wall = (x, z) => { const c = MAP[z]?.[x]; return c === undefined || c === '#'; };
-export const opaque = (px, pz) => { const c = MAP[Math.floor(pz)]?.[Math.floor(px)]; return !c || c === '#' || c === 'T'; };
-const walkable = (x, z) => { const c = MAP[z]?.[x]; return (c === '.' || c === 'E') && !NOPATH.has(x + ',' + z); };
+export const wall = (x, z) => { const c = MAP[z]?.[x]; return c === undefined || c === '#' || c === 'D' && !OPEN; };
+export const sync = g => { OPEN = g.open; };            // 복사한 판을 번갈아 돌릴 때(봇) 문 상태 맞추기
+export const opaque = (px, pz) => { const c = MAP[Math.floor(pz)]?.[Math.floor(px)]; return !c || c === '#' || c === 'T' || c === 'D' && !OPEN; };
+const walkable = (x, z) => { const c = MAP[z]?.[x]; return (c === '.' || c === 'E' || c === 'D' && OPEN) && !NOPATH.has(x + ',' + z); };
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const turn = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 export const angle = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);   // 0 = 아래(화면 앞), +90° = 오른쪽
@@ -68,11 +71,12 @@ export function create(lv, gear, bones = 0) {
   use(lv, gear);
   return {
     mode: 'play', clock: 0, alarm: false, pingT: 0, chased: false, why: '', events: [],
-    p: { x: EXIT.x, z: 14.45, dir: Math.PI, kg: 0, value: 0, moving: false, bag: [], step: 0, frac: 0 },
+    p: { x: EXIT.x, z: H - 1.55, dir: Math.PI, kg: 0, value: 0, moving: false, bag: [], step: 0, frac: 0 },
     loot: LV.loot.map((l, i) => ({ ...l, i, taken: false, cool: 0, floor: false })),
     guards: LV.guards.map(({ route: r, type = 'guard', dir = Math.PI / 2 }) => ({ type, x: r[0][0] + .5, z: r[0][1] + .5, dir, home: dir, route: r, next: r.length > 1 ? 1 : 0, path: [], state: 'patrol', spot: 0, wait: 0, unseen: 0, sees: false, step: 0, moving: false, asleep: type === 'sleep', honk: 0 })),
     cams: (LV.cams || []).map(c => ({ ...c, base: c.dir, t: 0, spot: 0, rest: 0, sees: false })),
     lasers: (LV.lasers || []).map(l => ({ ...l, lit: false, rest: 0 })),
+    key: lv.key ? { ...lv.key, taken: false } : null, open: !lv.key, lockT: 0, done: false,
     fly: null, bones: Math.min(1, bones), bone: null,   // 뼈다귀는 한 판에 하나
   };
 }
@@ -221,7 +225,8 @@ export function throwBone(g) {
 
 export function throwItem(g) {
   const p = g.p; if (!p.bag.length || g.mode !== 'play' || g.fly) return false;
-  p.bag.sort((a, b) => g.loot[a].value - g.loot[b].value);     // 싼 것부터
+  const keep = i => LV.mission?.item === g.loot[i].id ? 1e6 : g.loot[i].value;
+  p.bag.sort((a, b) => keep(a) - keep(b));           // 싼 것부터, 미션 물건은 맨 나중
   const it = g.loot[p.bag.shift()], d = Math.max(0.1, ray(p.x, p.z, p.dir, T.throwDist) - .4);
   p.kg -= it.kg; p.value -= it.value;
   const to = { x: p.x + Math.sin(p.dir) * d, z: p.z + Math.cos(p.dir) * d }; pushOut(to);
@@ -229,9 +234,25 @@ export function throwItem(g) {
   g.events.push(['throw', p.x, p.z]); return true;
 }
 
+function keyStep(g, dt) {
+  const p = g.p, k = g.key, d = LV.door;
+  if (k && !k.taken && dist(k, p) < .92) { k.taken = true; g.events.push(['key', k.x, k.z]); }
+  if (!g.open && p.x > d.x - .3 && p.x < d.x + 1.3 && p.z > d.z - .6 && p.z < d.z + 1.75) {
+    if (k.taken) { g.open = OPEN = true; g.events.push(['open', d.x + .5, d.z + 1]); }
+    else if ((g.lockT -= dt) <= 0) { g.lockT = 3; g.events.push(['locked', d.x + .5, d.z + 1]); }
+  }
+  if (LV.mission) { const was = g.done; g.done = p.bag.some(i => g.loot[i].id === LV.mission.item); if (g.done && !was) g.events.push(['done', p.x, p.z]); }
+}
+export function goalOf(g) {                          // 지금 할 일과 그 자리
+  if (!LV.mission) return null;
+  if (g.done) return { text: '출구로 나가요', x: EXIT.x, z: EXIT.z, y: 0, exit: true };
+  if (!g.open) return g.key.taken ? { text: '금고 방 문을 열어요', x: LV.door.x + .5, z: LV.door.z + 1.35, y: .9 } : { text: '열쇠를 찾아요', x: g.key.x, z: g.key.z, y: g.key.y };
+  const it = g.loot.find(l => l.id === LV.mission.item); return { text: LV.mission.text, x: it.x, z: it.z, y: it.y, at: it.at };
+}
+
 export function update(g, dt, input) {
   if (g.mode !== 'play') return;
-  g.clock += dt;
+  OPEN = g.open; g.clock += dt;
   const p = g.p, size = Math.hypot(input.x, input.z);
   p.moving = size > .15; p.frac = Math.min(1, size);
   if (p.moving) {
@@ -253,6 +274,7 @@ export function update(g, dt, input) {
     g.events.push(['pick', it.x, it.z, it]);
     if (it.big && !g.alarm) { g.alarm = true; g.alarmAt = g.clock; g.pingT = 0; g.events.push(['alarm', it.x, it.z]); }
   }
+  keyStep(g, dt);
   if (g.alarm && (g.pingT -= dt) <= 0) {
     g.pingT = T.ping;
     const free = g.guards.filter(e => e.type !== 'goose' && e.state !== 'chase').sort((a, b) => dist(a, p) - dist(b, p));
@@ -262,6 +284,6 @@ export function update(g, dt, input) {
   for (const c of g.cams) camStep(g, c, dt);
   for (const l of g.lasers) laserStep(g, l, dt);
   for (const e of g.guards) { guardStep(g, e, dt); if (g.mode !== 'play') return; }
-  if (p.value && dist(p, EXIT) < .6) { g.mode = 'won'; g.events.push(['won', p.x, p.z]); }
+  if (dist(p, EXIT) < .6 && (LV.mission ? g.done : p.value)) { g.mode = 'won'; g.events.push(['won', p.x, p.z]); }
 }
 export function stars(g) { return [g.mode === 'won', g.mode === 'won' && !g.chased, g.mode === 'won' && g.p.bag.length === g.loot.length]; }
