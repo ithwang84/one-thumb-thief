@@ -1,3 +1,4 @@
+// star: 세 번째 별에 필요한 돈(전부 담지 않아도 됨 — 01-02 "저택 별 3개따기가 힘든데")
 // 단계(미션) — 맛보기 3개. 장소(levels.js)에 미션을 얹은 것. id = 그림 폴더, sid = 기록 이름
 // mission.item: 이 물건을 들고 나가면 성공. key/door: 열쇠를 집어야 문(D 칸)이 열림
 import { LEVELS } from './levels.js';
@@ -14,7 +15,7 @@ export const MANSION = {
   loot: [I('wine', '비싼 포도주', 200, 1, 1.35, 11.9, .5), I('plate', '은접시', 300, 2, 1.35, 11.3, .5, { k: 11.61 }), I('clock', '금시계', 350, 1, 11.6, 11.4, .5), I('teddy', '공주 인형', 250, 1, 1.45, 1.8, .4), I('book', '마법 책', 500, 2, 9.5, 1.5), I('violin', '바이올린', 600, 2, 6, 7.5, .62), I('candle', '황금 촛대', 450, 2, 10.85, 7.5, .42), I('silver', '은괴', 600, 3, 7.5, 1.6, 0), I('ring', '왕다이아 반지', 2500, 1, 6.5, 1.45, .5, { shine: true })],
 };
 export const STAGES = [
-  { ...place('store'), sid: 's1', title: '곰 인형을 가져와요', tip: '조는 알바생을 깨우지 마세요.', mission: { item: 'bear', text: '곰 인형을 집어요' } },
-  { ...MANSION, sid: 's2', title: '금고 방의 반지를 훔쳐요', tip: '침실에서 열쇠를 찾아\n금고 방 문을 여세요.', mission: { item: 'ring', text: '왕다이아 반지를 집어요' } },
-  { ...place('museum'), sid: 's3', title: '왕관을 들고 도망쳐요', tip: '왕관을 집으면 경보가 울려요.\n나갈 길을 먼저 봐 두세요.', mission: { item: 'crown', text: '왕의 왕관을 집어요' } },
+  { ...place('store'), sid: 's1', star: 2000, title: '곰 인형을 가져와요', tip: '조는 알바생을 깨우지 마세요.', mission: { item: 'bear', text: '곰 인형을 집어요' } },
+  { ...MANSION, sid: 's2', star: 4500, title: '금고 방의 반지를 훔쳐요', tip: '침실에서 열쇠를 찾아\n금고 방 문을 여세요.', mission: { item: 'ring', text: '왕다이아 반지를 집어요' } },
+  { ...place('museum'), sid: 's3', star: 3400, title: '왕관을 들고 도망쳐요', tip: '왕관을 집으면 경보가 울려요.\n나갈 길을 먼저 봐 두세요.', mission: { item: 'crown', text: '왕의 왕관을 집어요' } },
 ];

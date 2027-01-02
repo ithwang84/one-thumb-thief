@@ -286,4 +286,4 @@ export function update(g, dt, input) {
   for (const e of g.guards) { guardStep(g, e, dt); if (g.mode !== 'play') return; }
   if (dist(p, EXIT) < .6 && (LV.mission ? g.done : p.value)) { g.mode = 'won'; g.events.push(['won', p.x, p.z]); }
 }
-export function stars(g) { return [g.mode === 'won', g.mode === 'won' && !g.chased, g.mode === 'won' && g.p.bag.length === g.loot.length]; }
+export function stars(g) { return [g.mode === 'won', g.mode === 'won' && !g.chased, g.mode === 'won' && (LV.star ? g.p.value >= LV.star : g.p.bag.length === g.loot.length)]; }

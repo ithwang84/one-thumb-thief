@@ -288,14 +288,14 @@ let bt = 0, ht = 0, stepK = 0;
 const banner = (s, t) => { $('banner').textContent = s; $('banner').classList.add('on'); bt = t; };
 const hint = (s, t = 1e9) => { $('hint').textContent = s; ht = t; };
 function hud() {
-  const q = mode === 'play' || mode === 'pause' ? L.goalOf(G) : null; $('mission').hidden = !LV.mission; $('banner').classList.toggle('low', !!LV.mission); if (q) { $('mission').textContent = q.text; $('mission').classList.toggle('ok', !!q.exit); }
+  const q = mode === 'play' || mode === 'pause' ? L.goalOf(G) : null; $('mission').hidden = !LV.mission; $('banner').classList.toggle('low', !!LV.mission); if (q) { $('mission').textContent = q.text; $('mission').classList.toggle('ok', !!q.exit); const b = document.createElement('b'); b.textContent = `★ ${won(LV.star)}`; b.classList.toggle('on', G.p.value >= LV.star); $('mission').append(b); }
   const p = G.p; $('money').textContent = won(p.value); $('bagText').textContent = p.kg ? `가방 ${p.kg}kg` : '가방 비었음';
   $('fill').style.width = p.kg / LV.loot.reduce((s, l) => s + l.kg, 0) * 100 + '%'; $('fill').style.background = p.kg > 11 ? '#ff6f5c' : p.kg > 5 ? '#ffd36b' : '#7fe3c0';
   $('throw').hidden = !p.bag.length || mode !== 'play'; $('hint').classList.toggle('side', !$('throw').hidden);
   $('bone').hidden = !G.bones || mode !== 'play'; $('hint').classList.toggle('bone', !$('bone').hidden);
 }
 const STAR = on => `<svg viewBox="-12 -12 24 24"><path d="M0-10 2.9-3.7 9.8-3 4.6 1.6 6.1 8.4 0 4.9-6.1 8.4-4.6 1.6-9.8-3-2.9-3.7Z" fill="${on ? '#ffc93c' : '#d9c7a4'}" stroke="#3a2420" stroke-width="2" stroke-linejoin="round"/></svg>`;
-const showStars = s => { const NAMES = [LV.mission ? '미션' : '탈출', '안 들키기', '싹쓸이']; $('stars').hidden = false; $('stars').innerHTML = NAMES.map((n, i) => `<li>${STAR(s[i])}${n}</li>`).join(''); };
+const showStars = s => { const NAMES = [LV.mission ? '미션' : '탈출', '안 들키기', LV.star ? won(LV.star) : '싹쓸이']; $('stars').hidden = false; $('stars').innerHTML = NAMES.map((n, i) => `<li>${STAR(s[i])}${n}</li>`).join(''); };
 const face = () => { $('face').src = `img/face${save.skin && '-' + save.skin}.webp`; };
 function panel(o) {
   shown = o; inShop = false; face(); if (o.img) $('face').src = o.img; $('goods').hidden = true; $('card').classList.remove('shop'); $('purse').hidden = !!o.noFace; $('shopBtn').hidden = false; $('cash').textContent = won(save.money); $('row').hidden = false;
@@ -311,7 +311,7 @@ function finish() {
   if (G.mode === 'won') {
     const s = L.stars(G), v = G.p.value, old = rec(sid(LV)), best = v > old.best; save.lv[sid(LV)] = { best: Math.max(v, old.best), stars: old.stars.map((o, i) => o || +s[i]) }; save.money += v; store();
     const n = STAGES.indexOf(LV), next = n >= 0 && STAGES[n + 1];
-    if (n >= 0) panel({ title: `${n + 1}단계 성공!`, sum: won(v), stars: s, next, go: next ? '다음 단계' : '한 번 더', again: !!next, menu: true, msg: next ? '훔친 돈은 지갑에 넣었어요.' : '맛보기 3단계를 모두 깼어요!' });
+    if (n >= 0) panel({ title: `${n + 1}단계 성공!`, sum: won(v), stars: rec(LV.sid).stars, next, go: next ? '다음 단계' : '한 번 더', again: !!next, menu: true, msg: next ? rec(LV.sid).stars.every(Boolean) ? '별 3개를 모두 모았어요!' : '별은 여러 번에 나눠 모아도 돼요.' : '맛보기 3단계를 모두 깼어요!' });
     else panel({ title: s[2] ? '싹쓸이 성공!' : '탈출 성공!', sum: won(v), stars: s, go: '한 번 더', menu: true, msg: best ? '새 기록이에요! 지갑에 넣었어요.' : `지갑에 넣었어요. 최고 기록 ${won(old.best)}` });
   } else panel({ title: '잡혔어요', sad: true, menu: true, go: '다시 하기', msg: `${G.why}.\n${G.p.value ? `${won(G.p.value)}어치를 다 잃었어요.` : '아직 훔친 게 없었어요.'}` });
 }
@@ -396,7 +396,7 @@ function picture(id) {                                  // 미션 카드에 넣�
 }
 async function brief(lv) {
   if (busy) return; busy = true;
-  try { await open(lv); mode = 'title'; panel({ title: `${STAGES.indexOf(lv) + 1}단계`, sum: lv.title, img: picture(lv.mission.item), msg: lv.tip, go: '시작', menu: true }); $('purse').hidden = true; } catch { $('msg').textContent = '그림을 못 불러왔어요. 다시 눌러 주세요.'; } busy = false;
+  try { await open(lv); mode = 'title'; panel({ title: `${STAGES.indexOf(lv) + 1}단계`, sum: lv.title, img: picture(lv.mission.item), msg: lv.tip, stars: rec(lv.sid).stars, go: '시작', menu: true }); $('purse').hidden = true; } catch { $('msg').textContent = '그림을 못 불러왔어요. 다시 눌러 주세요.'; } busy = false;
 }
 $('steps').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) { wakeAudio(); brief(STAGES[b.dataset.i]); } };
 $('places').onclick = async e => {
